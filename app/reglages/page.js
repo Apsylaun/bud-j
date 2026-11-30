@@ -11,6 +11,7 @@ import { Tag } from '../../components/Tag.js';
 import Term from '../../components/Term.js';
 import Colors from '../../components/Colors.js';
 import Modal from '../../components/Modal.js';
+import Picto from '../../components/Picto.js';
 import PotModal from '../../components/PotModal.js';
 import { loadPots, loadEntries, buildTree, ownBalances } from '../../lib/pots.js';
 import { eur, dateFr, monthLabel } from '../../lib/format.js';
@@ -308,7 +309,7 @@ export default function Reglages() {
 
   return (
     <>
-      <h1>Réglages</h1>
+      <h1><Picto name="set" />Réglages</h1>
       {msg && <div className="warn">{msg}</div>}
 
       <details className="toggle sec-pat">
@@ -434,10 +435,6 @@ export default function Reglages() {
         </div>
       </details>
 
-      <details className="toggle">
-        <summary>Session</summary>
-        <div className="body"><button className="btn ghost" onClick={() => sb.auth.signOut()}>Se déconnecter</button></div>
-      </details>
 
       {modal && modal.type === 'account' && <AccountModal account={modal.item} banks={banks} onClose={() => setModal(null)} onSaved={saved} />}
       {modal && modal.type === 'cat' && <CategoryModal cat={modal.item} onClose={() => setModal(null)} onSaved={saved} />}

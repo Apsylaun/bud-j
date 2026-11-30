@@ -4,7 +4,7 @@ import { getSupabase } from '../../lib/supabase.js';
 import { loadAccounts, loadBalances, updateRow } from '../../lib/data.js';
 import {
   TYPES, CLASSES, TYPE_CLASS, RANGES, KINDS, loadAssets, loadValues, groupValues, latest, wealthSeries,
-  breakdown, gainOf, portfolioGain, project, r2, fmtPct, guessType, enrichAssets, valueAt, monthAgoDate,
+  breakdown, gainOf, portfolioGain, project, r2, fmtPct, guessType, enrichAssets, valueAt, monthAgoDate, envColor,
 } from '../../lib/wealth.js';
 import { KIND_PLURAL, guessEnvelope } from '../../lib/accounts.js';
 import { readPositionsFile } from '../../lib/positions.js';
@@ -15,8 +15,10 @@ import { colorOf, paletteColor } from '../../lib/categories.js';
 import { Seg } from '../../components/Filters.js';
 import { FilterMenu, Checklist } from '../../components/FilterMenu.js';
 import Modal from '../../components/Modal.js';
+import Picto from '../../components/Picto.js';
 import Term from '../../components/Term.js';
 import VarTag from '../../components/VarTag.js';
+import { Tag } from '../../components/Tag.js';
 import { Donut, WealthChart, TrendLines } from '../../components/Charts.js';
 
 const TABS = [['vue', 'Patrimoine'], ['maj', 'Mise à jour'], ['simu', 'Simulateur']];
@@ -44,11 +46,11 @@ export default function Patrimoine() {
   const g = useMemo(() => (d ? groupValues(d.values) : {}), [d]);
   const lat = useMemo(() => latest(g), [g]);
 
-  if (err) return <><h1>Patrimoine</h1><p className="err">{err}</p></>;
-  if (!d) return <><h1>Patrimoine</h1><p className="muted">Chargement…</p></>;
+  if (err) return <><h1><Picto name="pat" />Patrimoine</h1><p className="err">{err}</p></>;
+  if (!d) return <><h1><Picto name="pat" />Patrimoine</h1><p className="muted">Chargement…</p></>;
   return (
     <>
-      <h1>Patrimoine</h1>
+      <h1><Picto name="pat" />Patrimoine</h1>
       <Seg value={tab} onChange={setTab} options={TABS} />
       <div style={{ marginTop: 16 }}>
         {tab === 'vue' && <VueTab d={d} g={g} lat={lat} reload={reload} />}
@@ -156,7 +158,7 @@ function VueTab({ d, g, lat, reload }) {
         <span className="avatar" style={{ '--c': colorOf(r.a.asset_class) }}>{initials(r.a.name)}</span>
         <span className="nm" title={r.a.name}>{r.a.name}</span>
       </span>
-      <span className="a-acct">{r.a.accountName} · {r.a.envelope}</span>
+      <span className="a-acct"><Tag name={r.a.envelope} color={envColor(r.a.envelope)} /></span>
       <span className="a-pct">{r.pct.toFixed(2).replace('.', ',')} %</span>
       <span className="a-val">{eur(r.v)}</span>
       <span className="a-gain">
@@ -257,7 +259,7 @@ function VueTab({ d, g, lat, reload }) {
         <div className="atable" style={{ border: 0, borderRadius: 0 }}>
           <div className="ahead">
             <span><button className="sortbtn" onClick={() => toggleSort('name')}>Nom{arrow('name')}</button></span>
-            <span>Compte</span>
+            <span><Term k="enveloppe">Enveloppe</Term></span>
             <span><Term k="repartition">Répartition</Term></span>
             <span><button className="sortbtn" onClick={() => toggleSort('value')}>Valeur{arrow('value')}</button></span>
             <span><button className="sortbtn" onClick={() => toggleSort('gain')}><Term k="plusvalue" right>+/- value</Term>{arrow('gain')}</button></span>

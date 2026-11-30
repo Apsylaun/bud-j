@@ -8,8 +8,12 @@ import { paletteColor } from '../lib/categories.js';
 import Modal from './Modal.js';
 import Colors from './Colors.js';
 import Term from './Term.js';
+import EmojiPicker from './EmojiPicker.js';
 
-export const EMOJIS = ['✈️', '🏝️', '🏠', '🚗', '💍', '🎁', '🎓', '💻', '📱', '🎸', '⛷️', '👶', '🐶', '🛠️', '🪴', '🎮', '📚', '🍽️', '🎟️', '💰', '🛡️', '🏥', '🎄', '🚲'];
+const FaceIcon = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" /><circle cx="9" cy="10" r="1.2" fill="currentColor" /><circle cx="15" cy="10" r="1.2" fill="currentColor" /><path d="M8 14.5c1 1.6 2.4 2.3 4 2.3s3-.7 4-2.3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+);
+
 const num = (s) => Number(String(s).replace(',', '.')) || 0;
 
 // Ajout / modification d'un pot ou d'un sous-objectif (nom, emoji, couleur, objectif et échéance).
@@ -24,6 +28,7 @@ export default function PotModal({ pot, orig, parent, mains = [], sortBase = 0, 
   });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pick, setPick] = useState(false);
   const isKid = isNew ? !!f.parent : !!pot.parent_id;
 
   async function save(e) {
@@ -57,13 +62,18 @@ export default function PotModal({ pot, orig, parent, mains = [], sortBase = 0, 
   return (
     <Modal title={isNew ? (isKid ? 'Nouveau sous-objectif' : 'Nouveau pot') : (isKid ? 'Modifier le sous-objectif' : 'Modifier le pot')} onClose={onClose}>
       <form className="formgrid flat" onSubmit={save}>
-        <div className="form">
-          <input type="text" className="num" style={{ width: 64, textAlign: 'center', fontSize: 20 }} maxLength={8} placeholder="🙂" value={f.emoji} onChange={(e) => setF({ ...f, emoji: e.target.value })} aria-label="Emoji" />
+        <div className="form" style={{ flexWrap: 'nowrap' }}>
+          <button type="button" className="emojibtn" onClick={() => setPick((p) => !p)} aria-label="Choisir un emoji" title="Choisir un emoji">
+            {f.emoji ? <span>{f.emoji}</span> : <FaceIcon />}
+          </button>
           <input type="text" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Nom" required aria-label="Nom" style={{ flex: 1 }} />
         </div>
-        <div className="emojis">
-          {EMOJIS.map((em) => <button key={em} type="button" className={f.emoji === em ? 'on' : ''} onClick={() => setF({ ...f, emoji: f.emoji === em ? '' : em })}>{em}</button>)}
-        </div>
+        {pick && (
+          <div className="emojipanel">
+            <EmojiPicker onPick={(u) => { setF((x) => ({ ...x, emoji: u })); setPick(false); }} />
+            {f.emoji && <button type="button" className="btn ghost sm" onClick={() => { setF({ ...f, emoji: '' }); setPick(false); }}>Retirer l’emoji</button>}
+          </div>
+        )}
         {isNew && (
           <label className="fld"><span>Rattaché à</span>
             <select value={f.parent} onChange={(e) => setF({ ...f, parent: e.target.value })}>

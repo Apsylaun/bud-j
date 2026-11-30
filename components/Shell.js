@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { getSupabase } from '../lib/supabase.js';
 import { loadCategories } from '../lib/data.js';
 import { UserContext, displayName } from './User.js';
+import Picto from './Picto.js';
 import { peekUndo, runUndo, subscribeUndo, clearUndo } from '../lib/undo.js';
 
 const UndoIcon = () => (
@@ -14,6 +15,8 @@ const UndoIcon = () => (
 // [chemin, libellé du menu latéral, libellé court (barre mobile)]
 const SECTION = { transactions: 'sec-ops', pots: 'sec-pots', patrimoine: 'sec-pat', reglages: 'sec-set' };
 const LINK_SEC = { transactions: 'sec-ops', pots: 'sec-pots', patrimoine: 'sec-pat' };
+
+const ICON = { '/': 'dash', '/transactions': 'ops', '/pots': 'pots', '/patrimoine': 'pat', '/reglages': 'set' };
 
 const NAV = [
   ['/', 'Tableau de bord', 'Accueil'], ['/transactions', 'Opérations'],
@@ -108,17 +111,20 @@ export default function Shell({ children }) {
       <header className="mobilebar">
         <span>Bud-J</span>
         <button className="undo mob" onClick={doUndo} disabled={!undoLabel} aria-label="Annuler la dernière modification"><UndoIcon /></button>
+        <button className="logout mob" onClick={() => getSupabase().auth.signOut()}>Déconnexion</button>
       </header>
       <nav className="nav">
         <span className="brand">Bud-J</span>
         {NAV.map(([href, label, short]) => (
           <Link key={href} href={href} className={((href === '/' ? path === '/' : path.startsWith(href)) ? 'on ' : '') + (LINK_SEC[href.split('/')[1]] || '')}>
+            <Picto name={ICON[href]} />
             <span className="navlbl">{short ? <><span className="lg">{label}</span><span className="sm">{short}</span></> : label}</span>
           </Link>
         ))}
         <button className="undo desk" onClick={doUndo} disabled={!undoLabel} title={undoLabel ? `Annuler : ${undoLabel} (Ctrl+Z)` : 'Rien à annuler'}>
           <UndoIcon /> <span>Annuler</span>
         </button>
+        <button className="logout desk" onClick={() => getSupabase().auth.signOut()}>Se déconnecter</button>
       </nav>
       <main className={'main ' + (SECTION[path.split('/')[1]] || '')}>
         {ready

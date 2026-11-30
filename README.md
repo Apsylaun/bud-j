@@ -155,3 +155,15 @@ Il corrige l’erreur « Could not find the 'account_kind' column… » et recha
 - **Opérations** : cases à cocher pour modifier une propriété (catégorie, compte, date, commentaire) ou supprimer plusieurs lignes d’un coup, annulable. Un CSV glissé sur la page ouvre l’import.
 - **Pots** : « + Ajouter un pot » ouvre un pop-in. L’onglet Gérer disparaît : renommer, objectif, horizon, couleur, emoji et suppression sont dans Réglages › Pots.
 - **Réglages** : toutes les parties sont repliables, colorées selon leur section (Comptes violet, Catégories / Groupes / Règles turquoise, Pots rose).
+
+---
+
+# Bud-J v8
+
+**Mise à jour** : extraire le zip complet à la racine du dépôt et `git push` (Vercel installera la nouvelle dépendance `emoji-picker-element`). Aucune migration SQL.
+
+- **Design** : titres en Courier Prime (plus gros), palette encore plus pastel, pictogrammes dessinés à la main dans le menu et à côté des titres (`public/picto-*.png`, colorés par la section). Le picto Patrimoine est un dessin provisoire.
+- **Crédit Mutuel** : export CSV reconnu (séparateur virgule détecté automatiquement).
+- **Pots** : tirelire dessinée (`public/pig-line.png` et `pig-fill.png`, remplissage animé par masque CSS), page d’un pot centrée avec sous-objectifs en petites tirelires, « Modifier le pot », emoji choisi dans la liste Unicode complète (recherche en français) et affiché avant le nom.
+- **Patrimoine** : colonne Enveloppe sous forme de tag à la place de Compte.
+- **Réglages** : section Session supprimée ; « Se déconnecter » en bas du menu latéral (en haut à droite sur mobile).

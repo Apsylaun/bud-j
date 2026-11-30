@@ -5,7 +5,7 @@ import { getSupabase } from '../../lib/supabase.js';
 import { loadAccounts, loadTransactions } from '../../lib/data.js';
 import {
   loadPots, loadEntries, loadPotMonths, ensureDefaultPots, rpc, ownBalances, buildTree, flatNodes,
-  fundedByTx, monthBounds, lastMonths, monthSurplus, balanceSeries, KIND_LABEL, r2, pickSubgoal, potSeries,
+  fundedByTx, monthBounds, lastMonths, monthSurplus, balanceSeries, KIND_LABEL, r2, pickSubgoal, potSeries, potLabel,
 } from '../../lib/pots.js';
 import { eur, dateFr, monthLabel } from '../../lib/format.js';
 import { registerExtraColors } from '../../lib/categories.js';
@@ -16,6 +16,7 @@ import { pushUndo, snapshotOf, onDataChange } from '../../lib/undo.js';
 import { updateRow } from '../../lib/data.js';
 import { Seg } from '../../components/Filters.js';
 import PigBank from '../../components/PigBank.js';
+import Picto from '../../components/Picto.js';
 import { TrendLines } from '../../components/Charts.js';
 import { loadAssets, loadValues, groupValues, latest } from '../../lib/wealth.js';
 
@@ -50,12 +51,12 @@ export default function Pots() {
   const own = useMemo(() => (d ? ownBalances(d.entries) : {}), [d]);
   const tree = useMemo(() => (d ? buildTree(d.pots, own) : []), [d, own]);
 
-  if (err) return <><h1>Pots</h1><p className="err">{err}</p></>;
-  if (!d) return <><h1>Pots</h1><p className="muted">Chargement…</p></>;
+  if (err) return <><h1><Picto name="pots" />Pots</h1><p className="err">{err}</p></>;
+  if (!d) return <><h1><Picto name="pots" />Pots</h1><p className="muted">Chargement…</p></>;
   if (d.pots.length === 0) {
     return (
       <>
-        <h1>Pots</h1>
+        <h1><Picto name="pots" />Pots</h1>
         <p>Aucun pot. Crée les pots par défaut (Voyage, Investissement, Plaisir, Don/valeur, Impots, Imprévu, Reste), tu pourras en ajouter ou renommer ensuite.</p>
         <button className="btn" onClick={async () => { try { await ensureDefaultPots(); reload(); } catch (e) { setErr(e.message); } }}>Créer les pots par défaut</button>
       </>
@@ -63,7 +64,7 @@ export default function Pots() {
   }
   return (
     <>
-      <h1>Pots</h1>
+      <h1><Picto name="pots" />Pots</h1>
       <Seg value={tab} onChange={setTab} options={TABS} />
       <div style={{ marginTop: 16 }}>
         {tab === 'vue' && <ViewTab d={d} tree={tree} reload={reload} />}
@@ -93,11 +94,10 @@ const fillOf = (pot, maxBal) => (pot.total > 0 ? (pot.target ? pot.total / pot.t
 
 function PigCard({ pot, maxBal, onOpen }) {
   const bal = pot.total;
-  const pct = fillOf(pot, maxBal);
   return (
     <button className="pig" onClick={onOpen} aria-label={`Ouvrir le pot ${pot.name}`}>
-      <PigBank fill={pct} color={pot.color} negative={bal < 0} label={`Pot ${pot.name}`} />
-      <span className="pname">{pot.name}</span>
+      <PigBank fill={fillOf(pot, maxBal)} color={pot.color} negative={bal < 0} label={`Pot ${pot.name}`} size={136} />
+      <span className="pname">{potLabel(pot)}</span>
       <b className={bal < 0 ? 'neg' : ''}>{eur(bal)}</b>
       <small>{goalInfo(pot, bal)}</small>
       {pot.kids.length > 0 && <small>{pot.kids.length} sous-objectif{pot.kids.length > 1 ? 's' : ''}</small>}
@@ -106,12 +106,12 @@ function PigCard({ pot, maxBal, onOpen }) {
 }
 
 function PotDetail({ pot, d, reload, onBack, maxBal }) {
-  const [editKid, setEditKid] = useState(null);
   const [limit, setLimit] = useState(30);
   const [f, setF] = useState({ name: '', target: '', date: '' });
   const [msg, setMsg] = useState('');
+  const [editPot, setEditPot] = useState(null);
   const kids = pot.kids;
-  const names = useMemo(() => Object.fromEntries([[pot.id, 'Non affecté'], ...kids.map((k) => [k.id, k.name])]), [pot, kids]);
+  const names = useMemo(() => Object.fromEntries([[pot.id, 'Non affecté'], ...kids.map((k) => [k.id, potLabel(k)])]), [pot, kids]);
   const entries = useMemo(
     () => d.entries.filter((e) => names[e.pot_id]).sort((a, b) => b.date.localeCompare(a.date)),
     [d.entries, names]
@@ -119,9 +119,11 @@ function PotDetail({ pot, d, reload, onBack, maxBal }) {
   const series = useMemo(() => potSeries(pot, d.entries), [pot, d.entries]);
   const next = pickSubgoal(kids, d.entries, new Date().toISOString().slice(0, 10), null);
   const kidsTotal = r2(kids.reduce((s, k) => s + k.balance, 0));
+  const kidsSorted = [...kids].sort((a, b) => (a.target_date || '9').localeCompare(b.target_date || '9'));
+  const kidFill = (k) => (k.balance <= 0 ? 0 : k.target ? k.balance / k.target : pot.total > 0 ? k.balance / pot.total : 0);
   const lines = [
     { key: 'Total', label: 'Total', color: pot.color },
-    ...(kids.length ? [{ key: 'Non affecté', label: 'Non affecté', color: '#9AA0A6', dash: '5 4' }] : []),
+    ...(kids.length ? [{ key: 'Non affecté', label: 'Non affecté', color: '#B7BEC7', dash: '5 4' }] : []),
     ...kids.map((k) => ({ key: k.name, label: k.name, color: k.color })),
   ];
 
@@ -139,66 +141,61 @@ function PotDetail({ pot, d, reload, onBack, maxBal }) {
   return (
     <>
       <button className="btn ghost sm" onClick={onBack}>← Tous les pots</button>
-      <div className="potdetail-head">
-        <PigBank fill={fillOf(pot, maxBal)} color={pot.color} negative={pot.total < 0} label={`Pot ${pot.name}`} />
-        <div>
-          <h2><i className="dot" style={{ background: pot.color }} /> {pot.name}</h2>
-          <b className={'big' + (pot.total < 0 ? ' neg' : '')}>{eur(pot.total, 2)}</b>
-          <span className="hint">{goalInfo(pot, pot.total)}</span>
-        </div>
+      <div className="potpage">
+        <PigBank fill={fillOf(pot, maxBal)} color={pot.color} negative={pot.total < 0} label={`Pot ${pot.name}`} size="min(340px, 80vw)" />
+        <h2>{potLabel(pot)}</h2>
+        <b className={'bigamt' + (pot.total < 0 ? ' neg' : '')}>{eur(pot.total, 2)}</b>
+        <p className="hint">{goalInfo(pot, pot.total)}</p>
+        <button className="btn ghost" onClick={() => setEditPot(pot)}>Modifier le pot</button>
       </div>
 
-      <h2>Contenu</h2>
-      <div className="strip">
+      <h2 className="titlec">Contenu</h2>
+      <div className="strip lg center-block">
         <div><span>Total</span><b>{eur(pot.total)}</b></div>
         <div><span><Term k="nonaffecte">Non affecté</Term></span><b className={pot.own < 0 ? 'neg' : ''}>{eur(pot.own)}</b></div>
         <div><span><Term k="sousobjectif">Sous-objectifs</Term></span><b>{eur(kidsTotal)}</b></div>
       </div>
 
-      <h2><Term k="sousobjectif">Sous-objectifs</Term></h2>
-      {kids.length === 0 && <p className="muted">Aucun sous-objectif. Ajoutes-en un ci-dessous : il recevra les versements de ce pot jusqu’à son échéance.</p>}
-      {[...kids].sort((a, b) => (a.target_date || '9').localeCompare(b.target_date || '9')).map((k) => (
-        <div className="goalrow" key={k.id}>
-          <div className="item" style={{ borderBottom: 0, paddingBottom: 2 }}>
-            <span>
-              {k.emoji ? <span style={{ fontSize: 16 }}>{k.emoji}</span> : <i className="dot" style={{ background: k.color }} />} {k.name}
-              {next && next.id === k.id && <span className="badge">reçoit les prochains versements</span>}
-            </span>
-            <span className="form">
-              <b className={k.balance < 0 ? 'neg' : ''}>{eur(k.balance, 2)}</b>
-              <button className="btn ghost sm" onClick={() => setEditKid(k)}>Modifier</button>
-            </span>
-          </div>
-          {k.target ? <div className="track2"><span style={{ width: `${Math.max(0, Math.min(100, (k.balance / k.target) * 100))}%`, background: k.color }} /></div> : null}
-          <p className="hint" style={{ margin: '2px 0 4px' }}>{goalInfo(k, k.balance)}</p>
-        </div>
-      ))}
-      <form className="form" onSubmit={addKid} style={{ marginTop: 10 }}>
+      <h2 className="titlec"><Term k="sousobjectif">Objectifs</Term></h2>
+      {kids.length === 0 && <p className="muted titlec">Aucun sous-objectif. Ajoutes-en un ci-dessous : il recevra les versements de ce pot jusqu’à son échéance.</p>}
+      <div className="minipigs">
+        {kidsSorted.map((k) => (
+          <button className="minipig" key={k.id} onClick={() => setEditPot(k)} title="Modifier le sous-objectif">
+            <PigBank fill={kidFill(k)} color={k.color} negative={k.balance < 0} label={`Sous-objectif ${k.name}`} size={104} />
+            <span style={{ fontWeight: 600 }}>{potLabel(k)}</span>
+            <b className={k.balance < 0 ? 'neg' : ''}>{eur(k.balance, 2)}</b>
+            <small>{goalInfo(k, k.balance)}</small>
+            {next && next.id === k.id && <small>reçoit les prochains versements</small>}
+          </button>
+        ))}
+      </div>
+      <form className="form center-block" onSubmit={addKid} style={{ marginTop: 14, justifyContent: 'center' }}>
         <input type="text" placeholder="Nouveau sous-objectif" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
         <input type="text" inputMode="decimal" className="num" placeholder="Objectif €" value={f.target} onChange={(e) => setF({ ...f, target: e.target.value })} />
         <input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} aria-label="Échéance" />
         <button className="btn">Ajouter</button>
       </form>
-      {msg && <p className="err">{msg}</p>}
-      <p className="hint">Chaque versement mensuel va au sous-objectif non atteint dont l’échéance est la plus proche ; sans sous-objectif éligible, il reste dans « Non affecté ».</p>
+      {msg && <p className="err titlec">{msg}</p>}
+      <p className="hint titlec">Chaque versement mensuel va au sous-objectif non atteint dont l’échéance est la plus proche ; sans sous-objectif éligible, il reste dans « Non affecté ».</p>
+      {editPot && <PotModal pot={editPot} orig={d.pots.find((x) => x.id === editPot.id) || editPot} hasEntries={d.entries.some((e) => e.pot_id === editPot.id)} onClose={() => setEditPot(null)} onSaved={() => { setEditPot(null); reload(); }} />}
 
-      {editKid && <PotModal pot={editKid} orig={d.pots.find((x) => x.id === editKid.id) || editKid} hasEntries={d.entries.some((e) => e.pot_id === editKid.id)} onClose={() => setEditKid(null)} onSaved={() => { setEditKid(null); reload(); }} />}
-
-      <h2>Évolution</h2>
+      <h2 className="titlec">Évolution</h2>
       <div className="panel"><TrendLines data={series} series={lines} /></div>
 
-      <h2>Détails</h2>
-      {entries.length === 0 && <p className="muted">Aucun mouvement.</p>}
-      {entries.slice(0, limit).map((e) => (
-        <div className="item" key={e.id}>
-          <span>
-            {dateFr(e.date)} {KIND_LABEL[e.kind]}
-            <span className="muted"> {e.kind === 'alloc' ? monthLabel(e.month) : e.note || ''}</span>
-            {kids.length > 0 && <span className="badge">{names[e.pot_id]}</span>}
-          </span>
-          <span className={'amt' + (e.amount > 0 ? ' pos' : '')}>{eur(e.amount, 2)}</span>
-        </div>
-      ))}
+      <h2 className="titlec">Détails</h2>
+      {entries.length === 0 && <p className="muted titlec">Aucun mouvement.</p>}
+      <div className="center-block">
+        {entries.slice(0, limit).map((e) => (
+          <div className="item" key={e.id}>
+            <span>
+              {dateFr(e.date)} {KIND_LABEL[e.kind]}
+              <span className="muted"> {e.kind === 'alloc' ? monthLabel(e.month) : e.note || ''}</span>
+              {kids.length > 0 && <span className="badge">{names[e.pot_id]}</span>}
+            </span>
+            <span className={'amt' + (e.amount > 0 ? ' pos' : '')}>{eur(e.amount, 2)}</span>
+          </div>
+        ))}
+      </div>
       {entries.length > limit && <button className="btn ghost more" onClick={() => setLimit((l) => l + 30)}>Afficher plus</button>}
     </>
   );
@@ -331,7 +328,7 @@ function MonthTab({ d, tree, reload }) {
         const dest = subDest(m);
         return (
           <div className="sliderrow" key={m.id}>
-            <span><i className="dot" style={{ background: m.color }} /> {m.name}{dest && <span className="muted"> → {dest.emoji ? `${dest.emoji} ` : ''}{dest.name}</span>}</span>
+            <span><i className="dot" style={{ background: m.color }} /> {potLabel(m)}{dest && <span className="muted"> → {dest.emoji ? `${dest.emoji} ` : ''}{dest.name}</span>}</span>
             <span className="muted">{surplus > 0 ? eur((surplus * val) / 100, 2) : ''}</span>
             <b>{val} %</b>
             <input type="range" min="0" max="100" step="0.5" value={val} aria-label={`Part ${m.name}`}
@@ -341,7 +338,7 @@ function MonthTab({ d, tree, reload }) {
       })}
       {rest && (
         <div className="item">
-          <span><i className="dot" style={{ background: rest.color }} /> {rest.name} <span className="muted">(le solde)</span>{subDest(rest) && <span className="muted"> → {subDest(rest).emoji ? `${subDest(rest).emoji} ` : ''}{subDest(rest).name}</span>}</span>
+          <span><i className="dot" style={{ background: rest.color }} /> {potLabel(rest)} <span className="muted">(le solde)</span>{subDest(rest) && <span className="muted"> → {subDest(rest).emoji ? `${subDest(rest).emoji} ` : ''}{subDest(rest).name}</span>}</span>
           <span className={restPct < 0 ? 'neg' : ''}>{surplus > 0 ? eur((surplus * Math.max(restPct, 0)) / 100, 2) + ' · ' : ''}{restPct} %</span>
         </div>
       )}

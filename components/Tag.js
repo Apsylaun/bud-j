@@ -1,8 +1,8 @@
 'use client';
-import { colorOf } from '../lib/categories.js';
+import { colorOf, pastel } from '../lib/categories.js';
 
 export function Tag({ name, color, children }) {
-  return <span className="tag" style={{ '--c': color || colorOf(name) }}>{children || name}</span>;
+  return <span className="tag" style={{ '--c': color ? pastel(color) : colorOf(name) }}>{children || name}</span>;
 }
 
 // Pastille cliquable : un <select> transparent recouvre le tag (menu natif, pratique sur mobile).

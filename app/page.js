@@ -8,9 +8,10 @@ import { eur, resolvePeriod, monthLabel } from '../lib/format.js';
 import { PeriodPicker, Seg } from '../components/Filters.js';
 import { useUser } from '../components/User.js';
 import Term from '../components/Term.js';
+import Picto from '../components/Picto.js';
 import { Tag } from '../components/Tag.js';
 import { CategoryPie, FlowSankey, TrendLines, PivotTable } from '../components/Charts.js';
-import { loadPots, loadEntries, loadPotMonths, fundedByTx, allocBreakdown, lastMonths, buildTree, ownBalances } from '../lib/pots.js';
+import { loadPots, loadEntries, loadPotMonths, fundedByTx, allocBreakdown, lastMonths, buildTree, ownBalances, potLabel } from '../lib/pots.js';
 import { loadAssets, loadValues, groupValues, totalAt, accountValue, monthAgoDate, fmtPct, r2 } from '../lib/wealth.js';
 
 const SCOPES = [['perso', 'Perso'], ['commun', 'Commun'], ['consolide', 'Consolidé']];
@@ -132,7 +133,7 @@ export default function Dashboard() {
 
   return (
     <>
-      <h1>Tableau de bord{name ? ` ${name}` : ''}</h1>
+      <h1><Picto name="dash" />Tableau de bord{name ? ` ${name}` : ''}</h1>
 
       <details className="tcard" open={accOpen} onToggle={(e) => { setAccOpen(e.currentTarget.open); try { localStorage.setItem('budj.accOpen', e.currentTarget.open ? '1' : '0'); } catch (err) { /* stockage indisponible */ } }}>
         <summary>Mes comptes · variation M-1</summary>
@@ -171,7 +172,7 @@ export default function Dashboard() {
               <div className="big">{eur(potTree.reduce((sum, m) => sum + m.total, 0))}</div>
               {potTree.slice(0, 6).map((m) => (
                 <div className="mrow" key={m.id}>
-                  <span><i className="dot" style={{ background: m.color }} /> {m.name}</span>
+                  <span><i className="dot" style={{ background: m.color }} /> {potLabel(m)}</span>
                   <b className="stat" style={{ fontWeight: 500 }}>{eur(m.total)}</b>
                 </div>
               ))}

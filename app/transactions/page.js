@@ -10,6 +10,7 @@ import { friendly } from '../../lib/errors.js';
 import { TagSelect, Tag } from '../../components/Tag.js';
 import { FilterMenu, Checklist } from '../../components/FilterMenu.js';
 import Modal from '../../components/Modal.js';
+import Picto from '../../components/Picto.js';
 import ImportPanel from '../../components/ImportPanel.js';
 import PotSplit from '../../components/PotSplit.js';
 import { loadPots, loadEntries, ownBalances, buildTree, flatNodes, fundedByTx } from '../../lib/pots.js';
@@ -439,7 +440,7 @@ export default function Operations() {
 
   return (
     <>
-      <h1>Opérations</h1>
+      <h1><Picto name="ops" />Opérations</h1>
       <div className="actionbar">
         {accounts.length > 0 && <button className="btn cta" onClick={() => setModal('new')}><PlusIcon />Ajouter une opération</button>}
         {accounts.length > 0 && <button className="btn ghost" onClick={() => setImporting(true)}><UploadIcon />Importer</button>}

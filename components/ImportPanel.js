@@ -110,7 +110,7 @@ export default function ImportPanel({ accounts, initialFile, onDone, onClose }) 
           <span>ou clique pour parcourir</span>
           <input type="file" accept=".csv,text/csv" onChange={onFile} disabled={!accountId} />
         </label>
-        <p className="hint" style={{ margin: 0 }}>Fortuneo, Crédit Agricole ou modèle GSheet (colonnes Date, Libellé, Montant, Crédit, Motif, Note). Les opérations déjà importées sont ignorées.</p>
+        <p className="hint" style={{ margin: 0 }}>Fortuneo, Crédit Agricole, Crédit Mutuel ou modèle GSheet (colonnes Date, Libellé, Montant, Crédit, Motif, Note). Les opérations déjà importées sont ignorées.</p>
         {error && <p className="err">{error}</p>}
         {parsed && (
           <>
