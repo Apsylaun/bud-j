@@ -427,7 +427,7 @@ export default function Operations() {
   const active = JSON.stringify(flt) !== JSON.stringify(EMPTY);
   const sumOf = (list, label) => (list.length === 0 ? '' : list.length === 1 ? label(list[0]) : `${list.length}`);
 
-  const accOptions = accounts.map((a) => ({ value: a.id, label: `${a.name}${a.shared ? ' (commun)' : ''}` }));
+  const accOptions = accounts.map((a) => ({ value: a.id, label: `${a.name}${a.shared ? ' (commun)' : ''}`, node: <><span className={'scopepill ' + (a.shared ? 'commun' : 'perso')}>{a.shared ? 'Commun' : 'Perso'}</span>{a.name}</> }));
   const catOptions = [{ value: TODO, label: 'À catégoriser' }, ...categoryList().map((c) => ({ value: c.name, label: c.name, node: <Tag name={c.name} color={c.color} /> }))];
   const accountEdit = accounts.map((a) => ({ value: a.id, label: a.name }));
 
@@ -526,7 +526,7 @@ export default function Operations() {
                   const dm = `${t.date.slice(8, 10)}/${t.date.slice(5, 7)}`;
                   const saveDate = (nv) => { if (/^\d{4}-\d{2}-\d{2}$/.test(nv)) patchTx(t, { date: nv }); };
                   return (
-                    <li key={t.id} className="txrow" style={gridStyle}>
+                    <li key={t.id} className={'txrow scope-' + (accById[t.account_id] && accById[t.account_id].shared ? 'commun' : 'perso')} style={gridStyle}>
                       <span className="c-sel" style={selStyle}><input type="checkbox" checked={sel.has(t.id)} onChange={() => toggleOne(t.id)} aria-label="Sélectionner" /></span>
                       <Editable className="c-date muted" style={cell('date')} type="date" value={t.date} onSave={saveDate}
                         display={<>{dm}<span className="yr-inline">/{t.date.slice(0, 4)}</span></>} title="Double-clic pour modifier la date" />
@@ -537,7 +537,8 @@ export default function Operations() {
                         {t.comment && <button className="bubble" onClick={() => setNoteFor(noteFor === t.id ? null : t.id)} aria-label="Voir le commentaire" title="Commentaire"><BubbleIcon /></button>}
                       </span>
                       <Editable className="c-acct muted" style={cell('account')} type="select" options={accountEdit} value={t.account_id}
-                        onSave={(nv) => patchTx(t, { account_id: nv })} display={accById[t.account_id] ? accById[t.account_id].name : ''} />
+                        onSave={(nv) => patchTx(t, { account_id: nv })}
+                        display={accById[t.account_id] ? <><span className={'scopepill ' + (accById[t.account_id].shared ? 'commun' : 'perso')}>{accById[t.account_id].shared ? 'Commun' : 'Perso'}</span>{accById[t.account_id].name}</> : ''} />
                       <span className="c-cat" style={cell('category')}><TagSelect value={t.category || ''} onChange={(c) => setCategory(t, c)} options={categoryNames()} /></span>
                       <Editable className={'c-amt amt' + (t.amount > 0 ? ' pos' : '')} style={cell('amount')} type="number" value={String(t.amount)}
                         title="Double-clic pour modifier (négatif = dépense)"

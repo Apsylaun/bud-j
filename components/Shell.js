@@ -1,7 +1,7 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { getSupabase } from '../lib/supabase.js';
 import { loadCategories } from '../lib/data.js';
 import { UserContext, displayName } from './User.js';
@@ -53,6 +53,10 @@ export default function Shell({ children }) {
   const [fatal, setFatal] = useState('');
   const [ready, setReady] = useState(false);
   const path = usePathname();
+  const router = useRouter();
+  const [dir, setDir] = useState('');
+  const pathRef = useRef(path);
+  pathRef.current = path;
   const uid = session ? session.user.id : null;
 
   useEffect(() => {
@@ -102,6 +106,41 @@ export default function Shell({ children }) {
     return () => document.removeEventListener('keydown', k);
   }, [doUndo]);
 
+  // Mobile : balayer horizontalement passe à la section voisine (hors zones défilantes, curseurs, fenêtres).
+  useEffect(() => {
+    if (!uid) return undefined;
+    const order = NAV.map((n) => n[0]);
+    let start = null;
+    const blocked = (el) => {
+      for (let n = el; n && n !== document.body; n = n.parentElement) {
+        if (n.matches && n.matches('input[type=range], textarea, emoji-picker, .modal, .recharts-wrapper, .batchbar')) return true;
+        const cs = getComputedStyle(n);
+        if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && n.scrollWidth > n.clientWidth + 2) return true;
+      }
+      return false;
+    };
+    const onStart = (e) => {
+      if (e.touches.length !== 1 || window.innerWidth >= 900 || blocked(e.target)) { start = null; return; }
+      start = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+    };
+    const onEnd = (e) => {
+      const s = start; start = null;
+      if (!s) return;
+      const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+      if (Math.abs(dx) < 80 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - s.t > 700) return;
+      const p = pathRef.current;
+      const cur = order.findIndex((h) => (h === '/' ? p === '/' : p.startsWith(h)));
+      const next = dx < 0 ? cur + 1 : cur - 1;
+      if (cur < 0 || next < 0 || next >= order.length) return;
+      setDir(dx < 0 ? 'next' : 'prev');
+      router.push(order[next]);
+      setTimeout(() => setDir(''), 500);
+    };
+    document.addEventListener('touchstart', onStart, { passive: true });
+    document.addEventListener('touchend', onEnd, { passive: true });
+    return () => { document.removeEventListener('touchstart', onStart); document.removeEventListener('touchend', onEnd); };
+  }, [uid, router]);
+
   if (fatal) return <div className="center err">{fatal}</div>;
   if (session === undefined) return <div className="center muted">Chargement…</div>;
   if (!session) return <Login />;
@@ -126,7 +165,7 @@ export default function Shell({ children }) {
         </button>
         <button className="logout desk" onClick={() => getSupabase().auth.signOut()}>Se déconnecter</button>
       </nav>
-      <main className={'main ' + (SECTION[path.split('/')[1]] || '')}>
+      <main key={path} className={'main ' + (SECTION[path.split('/')[1]] || '') + (dir ? ` enter-${dir}` : '')}>
         {ready
           ? <UserContext.Provider value={{ name: displayName(session.user) }}>{children}</UserContext.Provider>
           : <p className="muted">Chargement…</p>}

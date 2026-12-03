@@ -167,3 +167,15 @@ Il corrige l’erreur « Could not find the 'account_kind' column… » et recha
 - **Pots** : tirelire dessinée (`public/pig-line.png` et `pig-fill.png`, remplissage animé par masque CSS), page d’un pot centrée avec sous-objectifs en petites tirelires, « Modifier le pot », emoji choisi dans la liste Unicode complète (recherche en français) et affiché avant le nom.
 - **Patrimoine** : colonne Enveloppe sous forme de tag à la place de Compte.
 - **Réglages** : section Session supprimée ; « Se déconnecter » en bas du menu latéral (en haut à droite sur mobile).
+
+---
+
+# Bud-J v9
+
+**Mise à jour** : extraire le zip complet à la racine du dépôt et `git push`. Aucune migration SQL.
+
+- **Mobile** : balayer horizontalement change de section (Tableau de bord → Opérations → Pots → Patrimoine → Réglages). Sans effet sur les tableaux, graphiques, curseurs et fenêtres.
+- **Pictos** : picto Patrimoine fourni, pictos de titre et de menu plus gros (celui des pots encore un peu plus).
+- **Pots** : page d’un pot en deux colonnes (titre + tirelire à gauche, contenu à droite : total, non affecté, nombre de sous-objectifs). Le remplissage colore tout le vide de la tirelire (pattes, groin, oreille, queue).
+- **Schéma de flux** : flux colorés avec dégradé.
+- **Perso / commun** : pastille « Perso » (bleu) ou « Commun » (orange) sur chaque compte et chaque opération, liseré coloré à gauche des lignes, sélecteur et cadre de l’analyse colorés selon la vue.

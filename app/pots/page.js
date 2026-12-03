@@ -118,7 +118,6 @@ function PotDetail({ pot, d, reload, onBack, maxBal }) {
   );
   const series = useMemo(() => potSeries(pot, d.entries), [pot, d.entries]);
   const next = pickSubgoal(kids, d.entries, new Date().toISOString().slice(0, 10), null);
-  const kidsTotal = r2(kids.reduce((s, k) => s + k.balance, 0));
   const kidsSorted = [...kids].sort((a, b) => (a.target_date || '9').localeCompare(b.target_date || '9'));
   const kidFill = (k) => (k.balance <= 0 ? 0 : k.target ? k.balance / k.target : pot.total > 0 ? k.balance / pot.total : 0);
   const lines = [
@@ -141,19 +140,24 @@ function PotDetail({ pot, d, reload, onBack, maxBal }) {
   return (
     <>
       <button className="btn ghost sm" onClick={onBack}>← Tous les pots</button>
-      <div className="potpage">
-        <PigBank fill={fillOf(pot, maxBal)} color={pot.color} negative={pot.total < 0} label={`Pot ${pot.name}`} size="min(340px, 80vw)" />
-        <h2>{potLabel(pot)}</h2>
-        <b className={'bigamt' + (pot.total < 0 ? ' neg' : '')}>{eur(pot.total, 2)}</b>
-        <p className="hint">{goalInfo(pot, pot.total)}</p>
-        <button className="btn ghost" onClick={() => setEditPot(pot)}>Modifier le pot</button>
-      </div>
-
-      <h2 className="titlec">Contenu</h2>
-      <div className="strip lg center-block">
-        <div><span>Total</span><b>{eur(pot.total)}</b></div>
-        <div><span><Term k="nonaffecte">Non affecté</Term></span><b className={pot.own < 0 ? 'neg' : ''}>{eur(pot.own)}</b></div>
-        <div><span><Term k="sousobjectif">Sous-objectifs</Term></span><b>{eur(kidsTotal)}</b></div>
+      <div className="potheader">
+        <div className="potleft">
+          <h2>{potLabel(pot)}</h2>
+          <PigBank fill={fillOf(pot, maxBal)} color={pot.color} negative={pot.total < 0} label={`Pot ${pot.name}`} size="min(340px, 80vw)" />
+          <p className="hint">{goalInfo(pot, pot.total)}</p>
+          <button className="btn ghost" onClick={() => setEditPot(pot)}>Modifier le pot</button>
+        </div>
+        <div className="potright">
+          <h2>Contenu</h2>
+          <div className="contentbox">
+            <span className="lbl">Total</span>
+            <b className={'bigamt' + (pot.total < 0 ? ' neg' : '')}>{eur(pot.total, 2)}</b>
+            <div className="sub">
+              <div><span><Term k="nonaffecte">Non affecté</Term></span><b className={pot.own < 0 ? 'neg' : ''}>{eur(pot.own)}</b></div>
+              <div><span><Term k="sousobjectif">Sous-objectifs</Term></span><b>{kids.length}</b></div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <h2 className="titlec"><Term k="sousobjectif">Objectifs</Term></h2>

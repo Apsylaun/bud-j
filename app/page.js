@@ -14,7 +14,9 @@ import { CategoryPie, FlowSankey, TrendLines, PivotTable } from '../components/C
 import { loadPots, loadEntries, loadPotMonths, fundedByTx, allocBreakdown, lastMonths, buildTree, ownBalances, potLabel } from '../lib/pots.js';
 import { loadAssets, loadValues, groupValues, totalAt, accountValue, monthAgoDate, fmtPct, r2 } from '../lib/wealth.js';
 
-const SCOPES = [['perso', 'Perso'], ['commun', 'Commun'], ['consolide', 'Consolidé']];
+const SCOPES = [['perso', 'Perso', 'perso'], ['commun', 'Commun', 'commun'], ['consolide', 'Consolidé', 'conso']];
+const SCOPE_CLS = { perso: 'perso', commun: 'commun', consolide: 'conso' };
+const SCOPE_LABEL = { perso: 'Perso', commun: 'Commun', consolide: 'Consolidé' };
 const HINTS = {
   perso: 'Tes comptes personnels. Les virements vers le compte commun comptent comme des dépenses.',
   commun: 'Compte commun. Les virements reçus comptent comme des revenus.',
@@ -143,7 +145,7 @@ export default function Dashboard() {
           const b = wealth ? accountValue(a, wealth.assets, g, wealth.hist, ago) : null;
           return (
             <Link href="/patrimoine" key={a.id} className="accrow" style={{ color: 'inherit', textDecoration: 'none' }}>
-              <span>{a.name}<span className="meta" style={{ display: 'block' }}>{a.bank}{a.envelope ? ` · ${a.envelope}` : ''}{a.shared ? ' · commun' : ''}</span></span>
+              <span>{a.name}<span className="meta" style={{ display: 'block' }}><span className={'scopepill ' + (a.shared ? 'commun' : 'perso')}>{a.shared ? 'Commun' : 'Perso'}</span>{a.bank}{a.envelope ? ` · ${a.envelope}` : ''}</span></span>
               <span className="right">
                 {v === null ? <span className="muted">–</span> : eur(v)}{' '}
                 {v !== null && b !== null && b !== 0 && <VarTag diff={r2(v - b)} base={b} />}
@@ -217,7 +219,7 @@ export default function Dashboard() {
         <Seg value={scope} onChange={setScope} options={SCOPES} />
         <PeriodPicker value={period} onChange={setPeriod} />
       </div>
-      <p className="hint">{scope === 'consolide' ? <><Term k="consolide">Consolidé</Term> : perso + commun, virements vers le commun exclus.</> : HINTS[scope]}</p>
+      <p className="hint"><span className={'scopepill ' + SCOPE_CLS[scope]}>{SCOPE_LABEL[scope]}</span>{scope === 'consolide' ? <><Term k="consolide">Consolidé</Term> : perso + commun, virements vers le commun exclus.</> : HINTS[scope]}</p>
 
       {state.error && <p className="err">{state.error}</p>}
       <div className="strip">
@@ -244,7 +246,7 @@ export default function Dashboard() {
       <div className="tabs" role="tablist">
         {TABS.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
-      <div className="panel">
+      <div className={'panel scope-' + SCOPE_CLS[scope]}>
         {state.loading ? <p className="muted">Chargement…</p> : (
           <>
             {tab === 'repartition' && <CategoryPie data={agg(rows, 'expense').filter((d) => d.value > 0)} />}

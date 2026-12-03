@@ -54,6 +54,24 @@ function SankeyNode({ x, y, width, height, payload }) {
   );
 }
 
+// Flux coloré : dégradé de la couleur de la source vers celle de la cible, comme la courbe du patrimoine.
+function SankeyLink({ sourceX, targetX, sourceY, targetY, sourceControlX, targetControlX, linkWidth, index, payload }) {
+  const id = `sl${index}`;
+  const c1 = colorOf(payload && payload.source && payload.source.name), c2 = colorOf(payload && payload.target && payload.target.name);
+  const sy = sourceY + linkWidth / 2, ty = targetY + linkWidth / 2;
+  return (
+    <g>
+      <defs>
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={sourceX} y1="0" x2={targetX} y2="0">
+          <stop offset="0%" stopColor={c1} stopOpacity="0.62" />
+          <stop offset="100%" stopColor={c2} stopOpacity="0.2" />
+        </linearGradient>
+      </defs>
+      <path d={`M${sourceX},${sy} C${sourceControlX},${sy} ${targetControlX},${ty} ${targetX},${ty}`} fill="none" stroke={`url(#${id})`} strokeWidth={linkWidth} />
+    </g>
+  );
+}
+
 export function FlowSankey({ data }) {
   if (!data) return <Empty />;
   return (
@@ -63,7 +81,7 @@ export function FlowSankey({ data }) {
           <Sankey
             data={data} nodePadding={18} nodeWidth={10} iterations={64}
             margin={{ top: 8, right: 170, bottom: 8, left: 130 }}
-            link={{ stroke: '#7f908a', strokeOpacity: 0.3 }}
+            link={<SankeyLink />}
             node={<SankeyNode />}
           >
             <Tooltip formatter={(v) => eur(v)} contentStyle={TIP} />

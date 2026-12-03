@@ -4,8 +4,8 @@ import { PRESETS } from '../lib/format.js';
 export function Seg({ value, onChange, options }) {
   return (
     <div className="seg" role="group">
-      {options.map(([k, l]) => (
-        <button key={k} className={value === k ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
+      {options.map(([k, l, c]) => (
+        <button key={k} className={(value === k ? 'on ' : '') + (c || '')} onClick={() => onChange(k)}>{l}</button>
       ))}
     </div>
   );
