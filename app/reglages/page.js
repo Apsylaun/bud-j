@@ -447,17 +447,6 @@ export default function Reglages() {
         </div>
       </details>
 
-      <details className="toggle sec-ops">
-        <summary>Sauvegarde</summary>
-        <div className="body">
-          <p className="hint">Télécharge une copie de tes données (comptes, opérations, catégories, pots, patrimoine). Le fichier contient des informations financières : range-le dans un endroit sûr. Fais-le régulièrement, avant tout gros ménage.</p>
-          <div className="form">
-            <button className="btn" onClick={() => attempt(async () => { const n = await exportAllJson(); setMsg(`Sauvegarde téléchargée (${n} lignes).`); })}>Tout exporter (JSON)</button>
-            <button className="btn ghost" onClick={() => attempt(async () => { const n = await exportTransactionsCsv(); setMsg(`${n} opérations exportées.`); })}>Opérations (CSV)</button>
-          </div>
-        </div>
-      </details>
-
       <details className="toggle sec-pots">
         <summary>Pots</summary>
         <div className="body">
@@ -476,6 +465,18 @@ export default function Reglages() {
               </div>
             </>
           )}
+        </div>
+      </details>
+
+
+      <details className="toggle sec-save">
+        <summary>Sauvegarde</summary>
+        <div className="body">
+          <p className="hint">Télécharge une copie de tes données (comptes, opérations, catégories, pots, patrimoine). Le fichier contient des informations financières : range-le dans un endroit sûr. Fais-le régulièrement, avant tout gros ménage.</p>
+          <div className="form">
+            <button className="btn" onClick={() => attempt(async () => { const n = await exportAllJson(); setMsg(`Sauvegarde téléchargée (${n} lignes).`); })}>Tout exporter (JSON)</button>
+            <button className="btn ghost" onClick={() => attempt(async () => { const n = await exportTransactionsCsv(); setMsg(`${n} opérations exportées.`); })}>Opérations (CSV)</button>
+          </div>
         </div>
       </details>
 

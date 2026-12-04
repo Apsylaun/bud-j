@@ -488,3 +488,19 @@ hr.chksep{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
 .todobox{border:1px solid var(--line);border-left:4px solid #F4B183;border-radius:8px;padding:8px 12px;margin:0 0 12px;display:grid;gap:4px;background:color-mix(in srgb,#F4B183 10%,transparent)}
 .todobox>div{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
 .todobox a{font-weight:600;white-space:nowrap}
+
+/* ===== v10.1 ===== */
+.sec-save{--accent:#C9CDD2;--accent-hover:#B8BDC3;--accent-soft:#F1F2F4;--accent-ink:#7A818A;--on-accent:#2F343A}
+@media (prefers-color-scheme:dark){.sec-save{--accent:#8A9099;--accent-hover:#9AA0A8;--accent-soft:#2A2D31;--accent-ink:#A9AFB7;--on-accent:#15171A}}
+.monthnav h2{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap}
+.sliderrow input[type=range].gauge.rest{opacity:1;cursor:default}
+.sliderrow input[type=range].gauge.rest::-webkit-slider-thumb{visibility:hidden}
+.sliderrow input[type=range].gauge.rest::-moz-range-thumb{visibility:hidden}
+/* Opérations : libellés un peu plus petits, en-tête figé, poignées de largeur */
+.txrow .c-label .lbl{font-size:.92em}
+.colgrip{position:absolute;top:0;right:-7px;width:12px;height:100%;cursor:col-resize;touch-action:none}
+.colgrip:hover{background:linear-gradient(to right,transparent 5px,var(--accent) 5px,var(--accent) 7px,transparent 7px)}
+@media(min-width:900px){
+  .txhead{position:sticky;top:0;z-index:12;background:var(--bg)}
+  .txhead>span{position:relative}
+}

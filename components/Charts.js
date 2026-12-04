@@ -58,7 +58,8 @@ function SankeyNode({ x, y, width, height, payload }) {
 function SankeyLink({ sourceX, targetX, sourceY, targetY, sourceControlX, targetControlX, linkWidth, index, payload }) {
   const id = `sl${index}`;
   const c1 = colorOf(payload && payload.source && payload.source.name), c2 = colorOf(payload && payload.target && payload.target.name);
-  const sy = sourceY + linkWidth / 2, ty = targetY + linkWidth / 2;
+  // sourceY / targetY sont déjà au centre du flux dans recharts : pas de décalage supplémentaire.
+  const sy = sourceY, ty = targetY;
   return (
     <g>
       <defs>
@@ -77,9 +78,9 @@ export function FlowSankey({ data }) {
   return (
     <div className="scroll-x">
       <div style={{ minWidth: 620 }}>
-        <ResponsiveContainer width="100%" height={Math.max(320, data.nodes.length * 34)}>
+        <ResponsiveContainer width="100%" height={Math.max(420, data.nodes.length * 46)}>
           <Sankey
-            data={data} nodePadding={18} nodeWidth={10} iterations={64}
+            data={data} nodePadding={34} nodeWidth={10} iterations={64}
             margin={{ top: 8, right: 170, bottom: 8, left: 130 }}
             link={<SankeyLink />}
             node={<SankeyNode />}

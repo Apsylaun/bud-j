@@ -316,9 +316,13 @@ function MonthTab({ d, tree, reload }) {
   return (
     <>
       <div className="monthnav">
-        <button className="btn ghost sm" onClick={() => setMonth(months[mi + 1])} disabled={mi >= months.length - 1} aria-label="Mois précédent">‹</button>
-        <h2>Répartition {monthLabel(month)}{row && row.closed ? ' ✓' : ''}{row && row.closed && snapDiffers ? <span className="badge" title="L’excédent actuel diffère de celui de la clôture"> ⚠ écart {eur(cur.net - Number(row.surplus), 0)}</span> : null}</h2>
-        <button className="btn ghost sm" onClick={() => setMonth(months[mi - 1])} disabled={mi <= 0} aria-label="Mois suivant">›</button>
+        <h2>
+          Répartition
+          <button className="btn ghost sm" onClick={() => setMonth(months[mi + 1])} disabled={mi >= months.length - 1} aria-label="Mois précédent">‹</button>
+          <span>{monthLabel(month)}{row && row.closed ? ' ✓' : ''}</span>
+          <button className="btn ghost sm" onClick={() => setMonth(months[mi - 1])} disabled={mi <= 0} aria-label="Mois suivant">›</button>
+          {row && row.closed && snapDiffers ? <span className="badge" title="L’excédent actuel diffère de celui de la clôture"> ⚠ écart {eur(cur.net - Number(row.surplus), 0)}</span> : null}
+        </h2>
       </div>
       <p className="hint">Excédent = revenus − dépenses de tes comptes perso (virements vers le commun inclus), hors dépenses payées par un pot. ✓ = mois clôturé.</p>
 
@@ -356,9 +360,11 @@ function MonthTab({ d, tree, reload }) {
         );
       })}
       {rest && (
-        <div className="item">
-          <span><i className="dot" style={{ background: rest.color }} /> {potLabel(rest)} <span className="muted">(le solde)</span>{subDest(rest) && <span className="muted"> → {subDest(rest).emoji ? `${subDest(rest).emoji} ` : ''}{subDest(rest).name}</span>}</span>
-          <span className={restPct < 0 ? 'neg' : ''}>{surplus > 0 ? eur((surplus * Math.max(restPct, 0)) / 100, 2) + ' · ' : ''}{restPct} %</span>
+        <div className="sliderrow">
+          <span><i className="dot" style={{ background: '#6B6B6B' }} /> {potLabel(rest)} <span className="muted">(le solde)</span>{subDest(rest) && <span className="muted"> → {subDest(rest).emoji ? `${subDest(rest).emoji} ` : ''}{subDest(rest).name}</span>}</span>
+          <span className="muted">{surplus > 0 ? eur((surplus * Math.max(restPct, 0)) / 100, 2) : ''}</span>
+          <b className={restPct < 0 ? 'neg' : ''}>{restPct} %</b>
+          <input type="range" min="0" max="100" step="0.5" value={Math.max(0, restPct)} disabled readOnly aria-label={`Part ${rest.name} (solde, non ajustable)`} className="gauge rest" style={{ '--c': '#6B6B6B', '--p': `${Math.max(0, restPct)}%` }} />
         </div>
       )}
       {restPct < 0 && <p className="err">Le total dépasse 100 %.</p>}

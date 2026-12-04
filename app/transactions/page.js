@@ -27,7 +27,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const today = () => new Date().toISOString().slice(0, 10);
 const num = (s) => Number(String(s).replace(',', '.')) || 0;
 // Colonnes réordonnables (glisser-déposer des en-têtes), ordre mémorisé sur l'appareil.
-const COLS = { date: ['Date', '50px'], year: ['Année', '46px'], label: ['Libellé', 'minmax(0,1fr)'], account: ['Compte', '140px'], category: ['Catégorie', '170px'], amount: ['Montant', '96px'] };
+const COLS = { date: ['Date', '50px'], year: ['Année', '46px'], label: ['Libellé', 'minmax(0,1fr)'], account: ['Compte', '140px'], category: ['Catégorie', '150px'], amount: ['Montant', '96px'] };
 const DEFAULT_ORDER = ['date', 'year', 'label', 'account', 'category', 'amount'];
 
 function useWide() {
@@ -73,9 +73,11 @@ function quickMonths() {
   });
 }
 
+// Filtre par défaut : le mois précédent (M-1), celui qu'on importe et catégorise.
 function currentMonthFilter() {
   const d = new Date();
-  return { ...EMPTY, years: [String(d.getFullYear())], months: [pad(d.getMonth() + 1)] };
+  const x = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+  return { ...EMPTY, years: [String(x.getFullYear())], months: [pad(x.getMonth() + 1)] };
 }
 
 // Valeurs par défaut d'une nouvelle opération d'après les filtres actifs (une seule valeur choisie = propriété imposée).
@@ -253,6 +255,8 @@ export default function Operations() {
   const [busyBatch, setBusyBatch] = useState(false);
   const [state, setState] = useState({ loading: !c0, error: null });
   const [order, setOrder] = useColumnOrder();
+  const [colW, setColW] = useState({});
+  useEffect(() => { try { const s = JSON.parse(localStorage.getItem('budj.colw') || 'null'); if (s && typeof s === 'object') setColW(s); } catch (e) { /* largeurs par défaut */ } }, []);
   const wide = useWide();
   const [dragKey, setDragKey] = useState(null);
   const [overKey, setOverKey] = useState(null);
@@ -467,7 +471,21 @@ export default function Operations() {
   }
 
   const set = (p) => setFlt((f) => ({ ...f, ...p }));
-  const gridStyle = wide ? { gridTemplateColumns: ['28px', ...order.map((k) => COLS[k][1]), '210px'].join(' '), gridTemplateAreas: 'none' } : undefined;
+  const colSize = (k) => (k !== 'label' && colW[k] ? `${colW[k]}px` : COLS[k][1]);
+  const gridStyle = wide ? { gridTemplateColumns: ['28px', ...order.map(colSize), '210px'].join(' '), gridTemplateAreas: 'none' } : undefined;
+  const resizing = useRef(false);
+  const startResize = (k) => (e) => {
+    e.preventDefault(); e.stopPropagation();
+    resizing.current = true;
+    const x0 = e.clientX, w0 = e.currentTarget.parentElement.getBoundingClientRect().width;
+    const move = (ev) => setColW((c) => ({ ...c, [k]: Math.round(Math.max(36, Math.min(360, w0 + ev.clientX - x0))) }));
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      resizing.current = false;
+      setColW((c) => { try { localStorage.setItem('budj.colw', JSON.stringify(c)); } catch (err) { /* stockage indisponible */ } return c; });
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
   const cell = (k) => (wide ? { order: order.indexOf(k), gridArea: 'auto' } : undefined);
   const selStyle = wide ? { order: -1, gridArea: 'auto' } : undefined;
   const actStyle = wide ? { order: 9, gridArea: 'auto' } : undefined;
@@ -565,13 +583,13 @@ export default function Operations() {
         </div>
       )}
       {msg && <div className="warn">{msg}</div>}
-      {order.join() !== DEFAULT_ORDER.join() && <button className="btn ghost sm" style={{ marginBottom: 8 }} onClick={() => setOrder(DEFAULT_ORDER)}>Ordre des colonnes par défaut</button>}
+      {(order.join() !== DEFAULT_ORDER.join() || Object.keys(colW).length > 0) && <button className="btn ghost sm" style={{ marginBottom: 8 }} onClick={() => { setOrder(DEFAULT_ORDER); setColW({}); try { localStorage.removeItem('budj.colw'); } catch (e) { /* stockage indisponible */ } }}>Colonnes par défaut</button>}
       {state.error && <p className="err">{state.error}</p>}
       {!state.loading && !state.error && accounts.length === 0 && <div className="warn">Aucun compte : crée-en un dans Réglages pour ajouter ou importer des opérations.</div>}
       {state.loading ? <p className="muted">Chargement…</p> : (
         <>
           <p className="hint">
-            {shown.length} opération{shown.length > 1 ? 's' : ''} · total {eur(sum, 2)}. Double-clic sur une cellule pour la modifier, glisse les en-têtes pour réordonner les colonnes ; un nouvel ajout reprend les filtres actifs.
+            {shown.length} opération{shown.length > 1 ? 's' : ''} · total {eur(sum, 2)}. Double-clic sur une cellule pour la modifier, glisse les en-têtes pour réordonner les colonnes, tire leur bord droit pour les élargir ; un nouvel ajout reprend les filtres actifs.
           </p>
           {shown.length === 0 ? <p className="muted">Aucune opération avec ces filtres.</p> : (
             <>
@@ -579,9 +597,10 @@ export default function Operations() {
                 <span><input type="checkbox" checked={allChecked} onChange={toggleAll} aria-label="Tout sélectionner" /></span>
                 {order.map((k) => (
                   <span key={k} draggable className={'draggable' + (overKey === k ? ' over' : '') + (k === 'amount' ? ' ra' : '')} title="Glisse pour déplacer la colonne"
-                    onDragStart={() => setDragKey(k)} onDragOver={(e) => { e.preventDefault(); setOverKey(k); }}
+                    onDragStart={(e) => { if (resizing.current) { e.preventDefault(); return; } setDragKey(k); }} onDragOver={(e) => { e.preventDefault(); setOverKey(k); }}
                     onDragLeave={() => setOverKey(null)} onDrop={() => dropOn(k)} onDragEnd={() => { setDragKey(null); setOverKey(null); }}>
                     {COLS[k][0]}
+                    {k !== 'label' && <i className="colgrip" draggable={false} onPointerDown={startResize(k)} title="Glisse pour ajuster la largeur" />}
                   </span>
                 ))}
                 <span />
