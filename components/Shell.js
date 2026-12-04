@@ -6,6 +6,8 @@ import { getSupabase } from '../lib/supabase.js';
 import { loadCategories } from '../lib/data.js';
 import { UserContext, displayName } from './User.js';
 import Picto from './Picto.js';
+import ConfirmHost from './ConfirmHost.js';
+import { cacheClear } from '../lib/cache.js';
 import { peekUndo, runUndo, subscribeUndo, clearUndo } from '../lib/undo.js';
 
 const UndoIcon = () => (
@@ -84,7 +86,7 @@ export default function Shell({ children }) {
     f();
     return subscribeUndo(f);
   }, []);
-  useEffect(() => { if (!uid) clearUndo(); }, [uid]);
+  useEffect(() => { if (!uid) { clearUndo(); cacheClear(); } }, [uid]);
   const doUndo = useCallback(async () => {
     try { const l = await runUndo(); if (l) setToast(`Annulé : ${l}`); }
     catch (e) { setToast(`Annulation impossible : ${(e && e.message) || e}`); }
@@ -120,7 +122,9 @@ export default function Shell({ children }) {
       return false;
     };
     const onStart = (e) => {
-      if (e.touches.length !== 1 || window.innerWidth >= 900 || blocked(e.target)) { start = null; return; }
+      const x0 = e.touches[0].clientX;
+      // 20 px de bord exclus : gestes « retour » du système.
+      if (e.touches.length !== 1 || window.innerWidth >= 900 || x0 < 20 || x0 > window.innerWidth - 20 || blocked(e.target)) { start = null; return; }
       start = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
     };
     const onEnd = (e) => {
@@ -171,6 +175,7 @@ export default function Shell({ children }) {
           : <p className="muted">Chargement…</p>}
       </main>
       {toast && <div className="toast" role="status">{toast}</div>}
+      <ConfirmHost />
     </div>
   );
 }

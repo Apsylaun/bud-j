@@ -22,12 +22,12 @@ export function Checklist({ options, value, onChange }) {
   const toggle = (v) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
   return (
     <div className="chk">
-      {options.map((o) => (
+      {options.map((o, i) => (o.separator ? <hr key={`s${i}`} className="chksep" /> : (
         <label key={o.value} className="check">
           <input type="checkbox" checked={value.includes(o.value)} onChange={() => toggle(o.value)} />
           {o.node || o.label}
         </label>
-      ))}
+      )))}
       {value.length > 0 && <button type="button" className="btn ghost sm" onClick={() => onChange([])}>Effacer</button>}
     </div>
   );

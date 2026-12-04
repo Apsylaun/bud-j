@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { loadAccounts, loadTransactions, loadBalanceHistory } from '../lib/data.js';
 import { summarize, totals, agg, byMonth, pivot, sankey, seriesByCategory, inScope } from '../lib/analytics.js';
-import { UNCATEGORIZED, categoryList, colorOf, registerExtraColors, groupOf } from '../lib/categories.js';
+import { UNCATEGORIZED, categoryList, colorOf, registerExtraColors, groupOf, sortedCategories } from '../lib/categories.js';
+import { cacheGet, cacheSet } from '../lib/cache.js';
 import { eur, resolvePeriod, monthLabel } from '../lib/format.js';
 import { PeriodPicker, Seg } from '../components/Filters.js';
 import { useUser } from '../components/User.js';
@@ -48,30 +49,41 @@ export default function Dashboard() {
   useEffect(() => { try { if (localStorage.getItem('budj.accOpen') === '0') setAccOpen(false); } catch (e) { /* ouvert par défaut */ } }, []);
   const [state, setState] = useState({ loading: true, error: null });
 
-  const filterCats = [...categoryList().filter((c) => c.kind === 'expense' || c.kind === 'transfer_commun').map((c) => c.name), UNCATEGORIZED];
+  // Puces triées A→Z : catégories normales, séparateur, catégories liées à un pot.
+  const chipCats = (list) => list.filter((c) => c.kind === 'expense' || c.kind === 'transfer_commun').map((c) => c.name);
+  const sc = sortedCategories();
+  const normalChips = chipCats(sc.normal), potChips = chipCats(sc.pots);
 
   // Blocs de synthèse (indépendants de la période d'analyse)
   useEffect(() => {
     let off = false;
     const d0 = new Date();
     const from = new Date(Date.UTC(d0.getFullYear(), d0.getMonth() - 2, 1)).toISOString().slice(0, 10);
+    const c = cacheGet('dash:recent');
+    if (c) { setRecent(c.r); setWealth(c.w); }
     Promise.all([
       loadTransactions({ from, select: 'date,category' }).catch(() => []),
       Promise.all([loadAssets(), loadValues(), loadBalanceHistory()]).catch(() => null),
-    ]).then(([r, w]) => { if (!off) { setRecent(r); setWealth(w ? { assets: w[0], values: w[1], hist: w[2] } : null); } });
+    ]).then(([r, w]) => {
+      if (off) return;
+      const ww = w ? { assets: w[0], values: w[1], hist: w[2] } : null;
+      cacheSet('dash:recent', { r, w: ww });
+      setRecent(r); setWealth(ww);
+    });
     return () => { off = true; };
   }, []);
 
   const range = resolvePeriod(period);
   useEffect(() => {
     let off = false;
-    setState({ loading: true, error: null });
+    const ck = `dash:${range.from}:${range.to}`, c = cacheGet(ck);
+    if (c) { setAccounts(c.a); setTxs(c.t); setPd(c.pd); setState({ loading: false, error: null }); } else setState({ loading: true, error: null });
     Promise.all([
       loadAccounts(),
       loadTransactions({ ...range, select: 'id,account_id,date,amount,category' }),
       Promise.all([loadPots(), loadEntries(), loadPotMonths()]).catch(() => [[], [], []]),
     ])
-      .then(([a, t, p]) => { if (!off) { registerExtraColors(Object.fromEntries(p[0].filter((x) => x.color).map((x) => [x.name, x.color]))); setAccounts(a); setTxs(t); setPd({ pots: p[0], entries: p[1], months: p[2] }); setState({ loading: false, error: null }); } })
+      .then(([a, t, p]) => { if (!off) { registerExtraColors(Object.fromEntries(p[0].filter((x) => x.color).map((x) => [x.name, x.color]))); const pdn = { pots: p[0], entries: p[1], months: p[2] }; cacheSet(ck, { a, t, pd: pdn }); setAccounts(a); setTxs(t); setPd(pdn); setState({ loading: false, error: null }); } })
       .catch((e) => { if (!off) setState({ loading: false, error: e.message }); });
     return () => { off = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,6 +134,20 @@ export default function Dashboard() {
     return { m, status, note };
   });
 
+  // Bandeau « À faire » : ce qui demande une action maintenant.
+  const prevM = lastMonths(2)[1];
+  const todos = [];
+  const recentTodo = recent.filter((t) => !t.category).length;
+  if (recentTodo > 0) todos.push({ k: 'cat', text: `${recentTodo} opération${recentTodo > 1 ? 's' : ''} à catégoriser (3 derniers mois)`, href: '/transactions?todo=1', cta: 'Catégoriser' });
+  const prevList = recent.filter((t) => t.date.startsWith(prevM));
+  if (recent.length > 0 && prevList.length === 0) todos.push({ k: 'imp', text: `Aucune opération importée pour ${monthLabel(prevM)}`, href: '/transactions', cta: 'Importer' });
+  if (pd.pots.length > 0 && prevList.length > 0 && !pd.months.some((x) => x.month === prevM && x.closed)) todos.push({ k: 'close', text: `${monthLabel(prevM)} n’est pas clôturé`, href: '/pots', cta: 'Répartir' });
+  if (wealth && wealth.assets.length > 0 && wealth.values.length > 0) {
+    const lastV = wealth.values.reduce((m, v) => (v.date > m ? v.date : m), '');
+    const days = lastV ? Math.floor((Date.now() - Date.parse(`${lastV}T00:00:00Z`)) / 86400000) : 0;
+    if (days > 30) todos.push({ k: 'wealth', text: `Patrimoine non mis à jour depuis ${days} jours`, href: '/patrimoine', cta: 'Mettre à jour' });
+  }
+
   const potTree = useMemo(() => buildTree(pd.pots, ownBalances(pd.entries)), [pd]);
   const nextGoal = useMemo(() => {
     const c = [];
@@ -136,6 +162,12 @@ export default function Dashboard() {
   return (
     <>
       <h1><Picto name="dash" />Tableau de bord{name ? ` ${name}` : ''}</h1>
+      {todos.length > 0 && (
+        <div className="todobox" role="status">
+          <b>À faire</b>
+          {todos.map((t) => <div key={t.k}><span>{t.text}</span><Link href={t.href}>{t.cta}</Link></div>)}
+        </div>
+      )}
 
       <details className="tcard" open={accOpen} onToggle={(e) => { setAccOpen(e.currentTarget.open); try { localStorage.setItem('budj.accOpen', e.currentTarget.open ? '1' : '0'); } catch (err) { /* stockage indisponible */ } }}>
         <summary>Mes comptes · variation M-1</summary>
@@ -232,9 +264,9 @@ export default function Dashboard() {
       )}
 
       <div className="chips" aria-label="Filtrer les dépenses par catégorie">
-        {filterCats.map((c) => (
-          <button key={c} className={'chip' + (cats.includes(c) ? ' on' : '')} style={{ '--c': colorOf(c) }} onClick={() => toggle(c)}>{c}</button>
-        ))}
+        {[...normalChips, ...(normalChips.length && potChips.length ? [null] : []), ...potChips, UNCATEGORIZED].map((c) => (c === null
+          ? <span key="sep" className="chipsep" aria-hidden="true" />
+          : <button key={c} className={'chip' + (cats.includes(c) ? ' on' : '')} style={{ '--c': colorOf(c) }} onClick={() => toggle(c)}>{c}</button>))}
         {cats.length > 0 && <button className="chip" onClick={() => setCats([])}>Tout afficher</button>}
       </div>
       {pd.pots.length > 0 && (

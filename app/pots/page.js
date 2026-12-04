@@ -13,6 +13,7 @@ import Colors from '../../components/Colors.js';
 import PotModal from '../../components/PotModal.js';
 import Term from '../../components/Term.js';
 import { pushUndo, snapshotOf, onDataChange } from '../../lib/undo.js';
+import { confirmAsk } from '../../lib/confirm.js';
 import { updateRow } from '../../lib/data.js';
 import { Seg } from '../../components/Filters.js';
 import PigBank from '../../components/PigBank.js';
@@ -89,14 +90,21 @@ function goalInfo(pot, bal) {
   return parts.join(' · ');
 }
 
-// Niveau de remplissage : part de l'objectif, ou taille relative au plus gros pot sans objectif.
-const fillOf = (pot, maxBal) => (pot.total > 0 ? (pot.target ? pot.total / pot.target : maxBal > 0 ? pot.total / maxBal : 0) : 0);
+// Niveau de la tirelire : moyenne de l'avancement des sous-objectifs qui ont un objectif ;
+// sinon avancement vers l'objectif du pot ; sinon base de 5 000 € (2 500 € = tirelire à moitié pleine).
+const BASE_TARGET = 5000;
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const fillOf = (pot) => {
+  const goals = pot.kids.filter((k) => Number(k.target) > 0);
+  if (goals.length) return goals.reduce((s, k) => s + clamp01(k.balance / Number(k.target)), 0) / goals.length;
+  return clamp01(pot.total / (Number(pot.target) > 0 ? Number(pot.target) : BASE_TARGET));
+};
 
-function PigCard({ pot, maxBal, onOpen }) {
+function PigCard({ pot, onOpen }) {
   const bal = pot.total;
   return (
     <button className="pig" onClick={onOpen} aria-label={`Ouvrir le pot ${pot.name}`}>
-      <PigBank fill={fillOf(pot, maxBal)} color={pot.color} negative={bal < 0} label={`Pot ${pot.name}`} size={136} />
+      <PigBank fill={fillOf(pot)} color={pot.color} negative={bal < 0} label={`Pot ${pot.name}`} size={136} />
       <span className="pname">{potLabel(pot)}</span>
       <b className={bal < 0 ? 'neg' : ''}>{eur(bal)}</b>
       <small>{goalInfo(pot, bal)}</small>
@@ -105,7 +113,7 @@ function PigCard({ pot, maxBal, onOpen }) {
   );
 }
 
-function PotDetail({ pot, d, reload, onBack, maxBal }) {
+function PotDetail({ pot, d, reload, onBack }) {
   const [limit, setLimit] = useState(30);
   const [f, setF] = useState({ name: '', target: '', date: '' });
   const [msg, setMsg] = useState('');
@@ -119,7 +127,7 @@ function PotDetail({ pot, d, reload, onBack, maxBal }) {
   const series = useMemo(() => potSeries(pot, d.entries), [pot, d.entries]);
   const next = pickSubgoal(kids, d.entries, new Date().toISOString().slice(0, 10), null);
   const kidsSorted = [...kids].sort((a, b) => (a.target_date || '9').localeCompare(b.target_date || '9'));
-  const kidFill = (k) => (k.balance <= 0 ? 0 : k.target ? k.balance / k.target : pot.total > 0 ? k.balance / pot.total : 0);
+  const kidFill = (k) => clamp01(k.balance / (Number(k.target) > 0 ? Number(k.target) : BASE_TARGET));
   const lines = [
     { key: 'Total', label: 'Total', color: pot.color },
     ...(kids.length ? [{ key: 'Non affecté', label: 'Non affecté', color: '#B7BEC7', dash: '5 4' }] : []),
@@ -143,7 +151,7 @@ function PotDetail({ pot, d, reload, onBack, maxBal }) {
       <div className="potheader">
         <div className="potleft">
           <h2>{potLabel(pot)}</h2>
-          <PigBank fill={fillOf(pot, maxBal)} color={pot.color} negative={pot.total < 0} label={`Pot ${pot.name}`} size="min(340px, 80vw)" />
+          <PigBank fill={fillOf(pot)} color={pot.color} negative={pot.total < 0} label={`Pot ${pot.name}`} size="min(340px, 80vw)" />
           <p className="hint">{goalInfo(pot, pot.total)}</p>
           <button className="btn ghost" onClick={() => setEditPot(pot)}>Modifier le pot</button>
         </div>
@@ -215,8 +223,7 @@ function ViewTab({ d, tree, reload }) {
   const last = d.months.find((m) => m.closed);
   const series = useMemo(() => balanceSeries(tree, d.entries), [tree, d.entries]);
   const lines = [...tree.map((m) => ({ key: m.name, label: m.name, color: m.color })), { key: 'Total', label: 'Total', color: '#7A8FA6', dash: '5 4' }];
-  const maxBal = Math.max(0, ...tree.map((m) => m.total));
-  if (sel) return <PotDetail pot={sel} d={d} reload={reload} maxBal={maxBal} onBack={() => setSelId(null)} />;
+  if (sel) return <PotDetail pot={sel} d={d} reload={reload} onBack={() => setSelId(null)} />;
   return (
     <>
       <div className="strip">
@@ -234,7 +241,7 @@ function ViewTab({ d, tree, reload }) {
         <h2 style={{ margin: 0 }}>Pots</h2>
         <button className="btn" onClick={() => setAdding(true)}>+ Ajouter un pot</button>
       </div>
-      <div className="pigs">{tree.map((m) => <PigCard key={m.id} pot={m} maxBal={maxBal} onOpen={() => setSelId(m.id)} />)}</div>
+      <div className="pigs">{tree.map((m) => <PigCard key={m.id} pot={m} onOpen={() => setSelId(m.id)} />)}</div>
       <p className="hint">Touche un pot pour voir son contenu, ses sous-objectifs, son évolution et ses mouvements. Remplissage : part de l’objectif, ou taille relative au plus gros pot sans objectif.</p>
       <h2>Évolution</h2>
       <div className="panel"><TrendLines data={series} series={lines} /></div>
@@ -252,6 +259,7 @@ function MonthTab({ d, tree, reload }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
+  const mi = months.indexOf(month);
   const row = d.months.find((m) => m.month === month);
   const byId = useMemo(() => Object.fromEntries(d.accounts.map((a) => [a.id, a])), [d.accounts]);
   const funded = useMemo(() => fundedByTx(d.entries), [d.entries]);
@@ -296,13 +304,21 @@ function MonthTab({ d, tree, reload }) {
     setBusy(false);
   }
 
+  // Garde-fou : un mois non terminé ou avec des opérations non catégorisées donne un excédent provisoire.
+  async function close() {
+    const issues = [];
+    if (month >= months[0]) issues.push('ce mois n’est pas terminé');
+    if (cur.todo > 0) issues.push(`${cur.todo} opération${cur.todo > 1 ? 's' : ''} non catégorisée${cur.todo > 1 ? 's' : ''}`);
+    if (issues.length && !(await confirmAsk({ title: 'Clôturer quand même ?', message: `L’excédent sera provisoire : ${issues.join(' et ')}. Tu pourras recalculer le mois ensuite.`, confirmLabel: 'Clôturer' }))) return;
+    run('close_pot_month', { p_month: month, p_surplus: r2(surplus), p_pcts: clean }, row && row.closed ? 'Mois recalculé.' : 'Mois clôturé.');
+  }
+
   return (
     <>
-      <div className="form">
-        <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mois">
-          {months.map((m) => <option key={m} value={m}>{monthLabel(m)}{d.months.find((x) => x.month === m && x.closed) ? ' ✓' : ''}</option>)}
-        </select>
-        <span className="muted">{row && row.closed ? 'Clôturé' : 'Non clôturé'}</span>
+      <div className="monthnav">
+        <button className="btn ghost sm" onClick={() => setMonth(months[mi + 1])} disabled={mi >= months.length - 1} aria-label="Mois précédent">‹</button>
+        <h2>Répartition {monthLabel(month)}{row && row.closed ? ' ✓' : ''}{row && row.closed && snapDiffers ? <span className="badge" title="L’excédent actuel diffère de celui de la clôture"> ⚠ écart {eur(cur.net - Number(row.surplus), 0)}</span> : null}</h2>
+        <button className="btn ghost sm" onClick={() => setMonth(months[mi - 1])} disabled={mi <= 0} aria-label="Mois suivant">›</button>
       </div>
       <p className="hint">Excédent = revenus − dépenses de tes comptes perso (virements vers le commun inclus), hors dépenses payées par un pot. ✓ = mois clôturé.</p>
 
@@ -322,7 +338,6 @@ function MonthTab({ d, tree, reload }) {
         </div>
       )}
 
-      <h2>Répartition</h2>
       <p className="hint">Déplace les curseurs : « Reste » prend le solde. Chaque part alimente d’abord le sous-objectif non atteint dont l’échéance est la plus proche (→).</p>
       {surplus < 0 ? (
         <p className="warn">Déficit de {eur(-surplus, 2)} : il sera débité du pot Imprévu. Les pourcentages ne s’appliquent pas.</p>
@@ -335,7 +350,7 @@ function MonthTab({ d, tree, reload }) {
             <span><i className="dot" style={{ background: m.color }} /> {potLabel(m)}{dest && <span className="muted"> → {dest.emoji ? `${dest.emoji} ` : ''}{dest.name}</span>}</span>
             <span className="muted">{surplus > 0 ? eur((surplus * val) / 100, 2) : ''}</span>
             <b>{val} %</b>
-            <input type="range" min="0" max="100" step="0.5" value={val} aria-label={`Part ${m.name}`}
+            <input type="range" min="0" max="100" step="0.5" value={val} aria-label={`Part ${m.name}`} className="gauge" style={{ '--c': m.color, '--p': `${val}%` }}
               onChange={(e) => setPcts({ ...pcts, [m.id]: Math.min(Number(e.target.value), val + Math.max(0, restPct)) })} />
           </div>
         );
@@ -349,12 +364,11 @@ function MonthTab({ d, tree, reload }) {
       {restPct < 0 && <p className="err">Le total dépasse 100 %.</p>}
       {msg && <div className="warn">{msg}</div>}
       <div className="form" style={{ marginTop: 12 }}>
-        <button className="btn" disabled={busy || restPct < 0} onClick={() => run('close_pot_month', { p_month: month, p_surplus: r2(surplus), p_pcts: clean }, row && row.closed ? 'Mois recalculé.' : 'Mois clôturé.')}>
+        <button className="btn" disabled={busy || restPct < 0} onClick={close}>
           {row && row.closed ? 'Recalculer et enregistrer' : 'Clôturer le mois'}
         </button>
-        {row && row.closed && <button className="btn ghost" disabled={busy} onClick={() => run('reopen_pot_month', { p_month: month }, 'Mois rouvert, allocations retirées.')}>Rouvrir</button>}
       </div>
-      <p className="hint">Pour réajuster une allocation passée : choisis le mois, modifie les %, puis « Recalculer et enregistrer ». Les soldes de tous les pots sont mis à jour.</p>
+      <p className="hint">Pour réajuster une allocation passée : navigue jusqu’au mois avec ‹ ›, modifie les %, puis « Recalculer et enregistrer ». Les soldes de tous les pots sont mis à jour.</p>
     </>
   );
 }

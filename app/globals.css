@@ -463,3 +463,28 @@ emoji-picker{--background:var(--bg);--border-color:var(--line);--input-border-co
 @keyframes enterPrev{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
 .main.enter-next{animation:enterNext .22s ease-out}
 .main.enter-prev{animation:enterPrev .22s ease-out}
+
+/* ===== v10 ===== */
+/* Jauges de répartition : couleur du pot */
+.sliderrow input[type=range].gauge{-webkit-appearance:none;appearance:none;height:10px;border-radius:6px;background:linear-gradient(to right,var(--c) var(--p),var(--line) var(--p));outline:none;margin:8px 0 4px}
+.sliderrow input[type=range].gauge::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:20px;height:20px;border-radius:50%;background:var(--bg);border:3px solid var(--c);cursor:pointer}
+.sliderrow input[type=range].gauge::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--bg);border:3px solid var(--c);cursor:pointer}
+.sliderrow input[type=range].gauge::-moz-range-track{height:10px;border-radius:6px;background:transparent}
+/* Navigation de mois : ‹ Répartition nov. 26 › */
+.monthnav{display:flex;align-items:center;justify-content:center;gap:14px;margin:4px 0 6px}
+.monthnav h2{margin:0;text-align:center}
+.monthnav .btn{min-width:38px}
+/* Raccourcis de mois (Opérations) */
+.quickm{display:flex;gap:6px;margin:0 0 8px}
+.quickm .chip{padding:3px 12px}
+/* Séparateurs catégories normales / pots */
+.chipsep{align-self:stretch;width:1px;background:var(--line);margin:2px 4px;flex:none}
+hr.chksep{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
+/* Tirelire et doublon à côté des libellés / catégories */
+.potico{display:inline-flex;vertical-align:middle;margin-left:6px}
+.c-cat{display:inline-flex;align-items:center;flex-wrap:nowrap}
+.dupbtn{background:none;border:0;padding:0 0 0 6px;cursor:pointer;display:inline-flex;vertical-align:middle}
+/* Bandeau « À faire » */
+.todobox{border:1px solid var(--line);border-left:4px solid #F4B183;border-radius:8px;padding:8px 12px;margin:0 0 12px;display:grid;gap:4px;background:color-mix(in srgb,#F4B183 10%,transparent)}
+.todobox>div{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.todobox a{font-weight:600;white-space:nowrap}

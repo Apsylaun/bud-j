@@ -173,5 +173,53 @@ begin
   end if;
 end $$;
 
+-- ===== Nouveautés v10 : catégorie liée à un pot, doublons confirmés =====
+-- Lien catégorie -> pot : propre à chaque utilisateur (les pots sont personnels, les catégories communes).
+create table if not exists public.category_pots (
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  category_id uuid not null references public.categories(id) on delete cascade,
+  pot_id uuid not null references public.pots(id) on delete cascade,
+  primary key (owner_id, category_id)
+);
+alter table public.category_pots enable row level security;
+revoke all on public.category_pots from anon;
+grant select, insert, update, delete on public.category_pots to authenticated;
+drop policy if exists category_pots_own on public.category_pots;
+create policy category_pots_own on public.category_pots for all to authenticated
+  using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+-- auto = imputation au pot créée par le lien catégorie -> pot (retirée si la catégorie change).
+alter table public.pot_entries add column if not exists auto boolean not null default false;
+-- dup_ok = doublon potentiel vérifié et confirmé comme légitime.
+alter table public.transactions add column if not exists dup_ok boolean not null default false;
+
+-- Une opération perso rangée dans une catégorie liée à un pot est payée par ce pot (dépense : -montant ; remboursement : +montant).
+create or replace function public.tx_default_pot() returns trigger
+language plpgsql security invoker set search_path = public as $$
+declare me uuid := auth.uid(); pid uuid; is_shared boolean;
+begin
+  if me is null then return new; end if;
+  if tg_op = 'UPDATE' then
+    if new.category is not distinct from old.category and new.amount = old.amount and new.date = old.date and new.account_id = old.account_id then
+      return new;
+    end if;
+    delete from pot_entries where owner_id = me and transaction_id = new.id and kind = 'spend' and auto;
+  end if;
+  if new.category is null or new.amount = 0 then return new; end if;
+  select cp.pot_id into pid from category_pots cp join categories c on c.id = cp.category_id
+    where cp.owner_id = me and c.name = new.category;
+  if pid is null then return new; end if;
+  select a.shared into is_shared from accounts a where a.id = new.account_id;
+  if coalesce(is_shared, true) then return new; end if;
+  if exists (select 1 from pot_entries where transaction_id = new.id and kind = 'spend') then return new; end if;
+  insert into pot_entries (pot_id, date, kind, amount, transaction_id, note, auto)
+  values (pid, new.date, 'spend', new.amount, new.id, new.label, true);
+  return new;
+end $$;
+
+drop trigger if exists tx_default_pot_trg on public.transactions;
+create trigger tx_default_pot_trg after insert or update of category, amount, date, account_id on public.transactions
+  for each row execute function public.tx_default_pot();
+
 -- Recharge le cache du schéma de l'API.
 notify pgrst, 'reload schema';

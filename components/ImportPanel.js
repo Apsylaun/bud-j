@@ -45,12 +45,13 @@ export default function ImportPanel({ accounts, initialFile, onDone, onClose }) 
     return () => { off = true; };
   }, [parsed, accountId]);
 
+  const [showAll, setShowAll] = useState(false);
   const categorize = useMemo(() => makeCategorizer(rules), [rules]);
   const byNorm = useMemo(() => Object.fromEntries(categoryList().map((c) => [norm(c.name), c.name])), []);
   const fresh = useMemo(() => (parsed && known
     ? parsed.rows.filter((r) => !known.has(r.hash)).map((r) => {
       const given = r.category ? (byNorm[norm(r.category)] || r.category) : null;
-      return { ...r, category: given || categorize(r.label), source: given ? 'manual' : 'rule' };
+      return { ...r, category: given || categorize(r.raw || r.label), source: given ? 'manual' : 'rule' };
     })
     : []), [parsed, known, categorize, byNorm]);
   const existing = new Set(categoryList().map((c) => c.name));
@@ -93,6 +94,11 @@ export default function ImportPanel({ accounts, initialFile, onDone, onClose }) 
     } catch (e) { setError(friendly(e)); setBusy(false); }
   }
 
+  const nTodo = fresh.filter((r) => !r.category).length;
+  const nGiven = fresh.filter((r) => r.source === 'manual' && r.category).length;
+  const nRule = fresh.length - nTodo - nGiven;
+  // À catégoriser en premier : c'est ce qu'il reste à traiter après l'import.
+  const preview = [...fresh].sort((a, b) => Number(!!a.category) - Number(!!b.category));
   const dates = parsed ? parsed.rows.map((r) => r.date).sort() : [];
   const inSum = fresh.filter((r) => r.amount > 0).reduce((s, r) => s + r.amount, 0);
   const outSum = fresh.filter((r) => r.amount < 0).reduce((s, r) => s + r.amount, 0);
@@ -124,9 +130,12 @@ export default function ImportPanel({ accounts, initialFile, onDone, onClose }) 
             {fresh.length > 0 && (
               <>
                 <p style={{ margin: 0 }}>Entrées {eur(inSum, 2)} · Sorties {eur(outSum, 2)}</p>
-                <div className="scroll-x">
+                <p style={{ margin: 0 }}>
+                  <b>{nRule + nGiven}</b> catégorisée{nRule + nGiven > 1 ? 's' : ''} automatiquement{nGiven > 0 ? ` (dont ${nGiven} d’après le fichier)` : ''} · <b className={nTodo ? 'neg' : ''}>{nTodo}</b> à catégoriser après l’import.
+                </p>
+                <div className="scroll-x" style={showAll ? { maxHeight: 320, overflowY: 'auto' } : undefined}>
                   <table className="prev"><tbody>
-                    {fresh.slice(0, 10).map((r) => (
+                    {preview.slice(0, showAll ? preview.length : 10).map((r) => (
                       <tr key={r.hash}>
                         <td>{dateFr(r.date)}</td>
                         <td>{r.label}<br />{r.category ? <Tag name={r.category} /> : <span className="muted">À catégoriser</span>}{r.comment ? <span className="muted"> · note</span> : null}</td>
@@ -135,7 +144,7 @@ export default function ImportPanel({ accounts, initialFile, onDone, onClose }) 
                     ))}
                   </tbody></table>
                 </div>
-                {fresh.length > 10 && <p className="muted" style={{ margin: 0 }}>… et {fresh.length - 10} autres.</p>}
+                {fresh.length > 10 && <button type="button" className="btn ghost sm" onClick={() => setShowAll(!showAll)}>{showAll ? 'Réduire' : `Voir les ${fresh.length} opérations`}</button>}
               </>
             )}
           </>

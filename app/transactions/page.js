@@ -2,9 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getSupabase } from '../../lib/supabase.js';
 import { loadAccounts, loadTransactions, loadRules, reapplyRules, updateRow } from '../../lib/data.js';
-import { categoryNames, categoryList } from '../../lib/categories.js';
+import { categoryOptions, categoryList, sortedCategories, CATEGORY_SEP } from '../../lib/categories.js';
+import { stripCard } from '../../lib/parsers.js';
+import { findDuplicates } from '../../lib/duplicates.js';
+import { cacheGet, cacheSet } from '../../lib/cache.js';
+import PigBank from '../../components/PigBank.js';
 import { suggestPattern, norm } from '../../lib/rules.js';
-import { eur } from '../../lib/format.js';
+import { eur, dateFr } from '../../lib/format.js';
 import { pushUndo, snapshotOf, onDataChange } from '../../lib/undo.js';
 import { friendly } from '../../lib/errors.js';
 import { TagSelect, Tag } from '../../components/Tag.js';
@@ -14,6 +18,7 @@ import Picto from '../../components/Picto.js';
 import ImportPanel from '../../components/ImportPanel.js';
 import PotSplit from '../../components/PotSplit.js';
 import { loadPots, loadEntries, ownBalances, buildTree, flatNodes, fundedByTx } from '../../lib/pots.js';
+import { confirmAsk } from '../../lib/confirm.js';
 
 const PAGE = 100;
 const TODO = '__todo__';
@@ -56,7 +61,17 @@ const EMPTY = { years: [], months: [], accounts: [], cats: [], sens: '', min: ''
 
 const PlusIcon = () => <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>;
 const UploadIcon = () => <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V2M4.5 5.5 8 2l3.5 3.5M2 10v3.5h12V10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+const WarnIcon = () => <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 15 14H1z" fill="#F2CF7B" stroke="#C79A1E" strokeWidth="1.2" strokeLinejoin="round" /><path d="M8 6v3.8" stroke="#7A5B00" strokeWidth="1.5" strokeLinecap="round" /><circle cx="8" cy="11.7" r=".9" fill="#7A5B00" /></svg>;
 const BubbleIcon = () => <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H8l-3 2.5v-2.5H2.5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="currentColor" opacity=".9" /></svg>;
+
+// Ce mois, M-1, M-2 (mois civils, heure locale).
+function quickMonths() {
+  const d = new Date();
+  return [0, 1, 2].map((i) => {
+    const x = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    return { y: String(x.getFullYear()), m: pad(x.getMonth() + 1), label: i === 0 ? 'Ce mois' : `M-${i}`, title: `${MONTHS[x.getMonth()]} ${x.getFullYear()}` };
+  });
+}
 
 function currentMonthFilter() {
   const d = new Date();
@@ -188,7 +203,7 @@ function TxModal({ tx, defaults, accounts, onClose, onSaved }) {
             <option value="in">Revenu</option>
           </select>
           <input type="text" inputMode="decimal" className="num" placeholder="Montant €" value={f.amount} onChange={(e) => set({ amount: e.target.value })} required aria-label="Montant" />
-          <TagSelect value={f.category} onChange={(c) => set({ category: c })} options={categoryNames()} />
+          <TagSelect value={f.category} onChange={(c) => set({ category: c })} options={categoryOptions()} />
         </div>
         <textarea placeholder="Commentaire (facultatif)" value={f.comment} onChange={(e) => set({ comment: e.target.value })} />
         {f.category && (
@@ -218,14 +233,15 @@ function TxModal({ tx, defaults, accounts, onClose, onSaved }) {
 }
 
 export default function Operations() {
-  const [accounts, setAccounts] = useState([]);
-  const [txs, setTxs] = useState([]);
+  const c0 = cacheGet('ops');
+  const [accounts, setAccounts] = useState(c0 ? c0.accounts : []);
+  const [txs, setTxs] = useState(c0 ? c0.txs : []);
   const [flt, setFlt] = useState(currentMonthFilter);
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const [msg, setMsg] = useState('');
   const [tick, setTick] = useState(0);
-  const [potData, setPotData] = useState(null);
+  const [potData, setPotData] = useState(c0 ? c0.potData : null);
   const [splitFor, setSplitFor] = useState(null);
   const [noteFor, setNoteFor] = useState(null);
   const [modal, setModal] = useState(null); // 'new' | transaction | null
@@ -235,11 +251,12 @@ export default function Operations() {
   const [sel, setSel] = useState(() => new Set());
   const [batch, setBatch] = useState({ prop: 'category', value: '' });
   const [busyBatch, setBusyBatch] = useState(false);
-  const [state, setState] = useState({ loading: true, error: null });
+  const [state, setState] = useState({ loading: !c0, error: null });
   const [order, setOrder] = useColumnOrder();
   const wide = useWide();
   const [dragKey, setDragKey] = useState(null);
   const [overKey, setOverKey] = useState(null);
+  const [dupFor, setDupFor] = useState(null);
 
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
@@ -247,6 +264,7 @@ export default function Operations() {
     else if (/^\d{4}$/.test(sp.get('y') || '') && /^\d{2}$/.test(sp.get('m') || '')) setFlt({ ...EMPTY, years: [sp.get('y')], months: [sp.get('m')] });
   }, []);
   useEffect(() => onDataChange(() => setTick((n) => n + 1)), []);
+  useEffect(() => { if (importing) setVeil(false); }, [importing]);
 
   // Glisser un fichier sur la page ouvre l'import.
   useEffect(() => {
@@ -255,29 +273,41 @@ export default function Operations() {
     const enter = (e) => { if (hasFiles(e)) { depth += 1; setVeil(true); } };
     const leave = (e) => { if (hasFiles(e)) { depth = Math.max(0, depth - 1); if (!depth) setVeil(false); } };
     const over = (e) => { if (hasFiles(e)) e.preventDefault(); };
+    const reset = () => { depth = 0; setVeil(false); };
     const drop = (e) => {
       if (!hasFiles(e)) return;
-      e.preventDefault(); depth = 0; setVeil(false);
+      e.preventDefault(); reset();
+      // Dépôt dans la zone de la fenêtre d'import : elle charge déjà le fichier elle-même.
+      if (e.target && e.target.closest && e.target.closest('.dropzone')) return;
       const f = e.dataTransfer.files && e.dataTransfer.files[0];
       if (f) { setImportFile(f); setImporting(true); }
     };
     window.addEventListener('dragenter', enter); window.addEventListener('dragleave', leave);
-    window.addEventListener('dragover', over); window.addEventListener('drop', drop);
+    window.addEventListener('dragover', over); window.addEventListener('dragend', reset);
+    window.addEventListener('drop', drop, true); // capture : la zone d'import arrête la propagation de l'événement
     return () => {
       window.removeEventListener('dragenter', enter); window.removeEventListener('dragleave', leave);
-      window.removeEventListener('dragover', over); window.removeEventListener('drop', drop);
+      window.removeEventListener('dragover', over); window.removeEventListener('dragend', reset);
+      window.removeEventListener('drop', drop, true);
     };
   }, []);
 
   useEffect(() => {
     let off = false;
-    setState({ loading: true, error: null });
+    const SEL = 'id,account_id,date,label,amount,category,cat_source,comment,hash';
+    setState((s) => ({ loading: s.loading && !cacheGet('ops'), error: null }));
     Promise.all([
       loadAccounts(),
-      loadTransactions({ select: 'id,account_id,date,label,amount,category,cat_source,comment,hash' }),
+      // dup_ok (v10) : repli sans la colonne si la migration n'a pas encore été exécutée.
+      loadTransactions({ select: `${SEL},dup_ok` }).catch(() => loadTransactions({ select: SEL })),
       Promise.all([loadPots(), loadEntries()]).catch(() => null),
     ])
-      .then(([a, t, p]) => { if (!off) { setAccounts(a); setTxs(t); setPotData(p && p[0].length ? { pots: p[0], entries: p[1] } : null); setState({ loading: false, error: null }); } })
+      .then(([a, t, p]) => {
+        if (off) return;
+        const pd = p && p[0].length ? { pots: p[0], entries: p[1] } : null;
+        cacheSet('ops', { accounts: a, txs: t, potData: pd });
+        setAccounts(a); setTxs(t); setPotData(pd); setState({ loading: false, error: null });
+      })
       .catch((e) => { if (!off) setState({ loading: false, error: friendly(e) }); });
     return () => { off = true; };
   }, [tick]);
@@ -312,6 +342,21 @@ export default function Operations() {
   const potTree = useMemo(() => (potData ? buildTree(potData.pots, ownBalances(potData.entries)) : []), [potData]);
   const potNodes = useMemo(() => flatNodes(potTree), [potTree]);
   const funded = useMemo(() => (potData ? fundedByTx(potData.entries) : {}), [potData]);
+  const dups = useMemo(() => findDuplicates(txs), [txs]);
+  const catOpts = useMemo(() => categoryOptions(), [txs, potData]); // eslint-disable-line react-hooks/exhaustive-deps
+  const potInfo = useMemo(() => {
+    const m = {};
+    for (const p of potTree) { m[p.id] = p; for (const k of p.kids) m[k.id] = k; }
+    return m;
+  }, [potTree]);
+  // Petite tirelire à côté de la catégorie quand l'opération est payée par un pot (lien catégorie → pot ou imputation manuelle).
+  const potIcon = (t) => {
+    if (!potData || funded[t.id] == null) return null;
+    const ids = potData.entries.filter((e) => e.kind === 'spend' && e.transaction_id === t.id).map((e) => e.pot_id);
+    const first = potInfo[ids[0]];
+    const names = ids.map((id) => (potInfo[id] ? potInfo[id].name : '')).filter(Boolean).join(', ');
+    return <span className="potico" title={`${t.amount < 0 ? 'Payé' : 'Remboursé'} par le pot ${names}`}><PigBank fill={1} color={first ? first.color : '#F4A0C4'} size={20} label={`Pot ${names}`} /></span>;
+  };
   const spendLines = (id) => {
     const m = {};
     for (const e of potData.entries) if (e.kind === 'spend' && e.transaction_id === id) m[e.pot_id] = (m[e.pot_id] || 0) - Number(e.amount);
@@ -328,8 +373,18 @@ export default function Operations() {
   const setCategory = (t, category) =>
     patchTx(t, category ? { category, cat_source: 'manual' } : { category: null, cat_source: null }, 'Changement de catégorie');
 
+  // Confirme que l'opération et ses jumelles sont légitimes (plus de signalement).
+  async function confirmNotDup(t) {
+    const ids = [t.id, ...(dups.get(t.id) || []).map((x) => x.id)];
+    const { error } = await getSupabase().from('transactions').update({ dup_ok: true }).in('id', ids);
+    if (error) { setMsg(friendly(error)); return; }
+    setTxs((xs) => xs.map((x) => (ids.includes(x.id) ? { ...x, dup_ok: true } : x)));
+    pushUndo('Doublon confirmé légitime', async () => { const r = await getSupabase().from('transactions').update({ dup_ok: false }).in('id', ids); if (r.error) throw r.error; });
+    setDupFor(null);
+  }
+
   async function removeTx(t) {
-    if (!window.confirm(`Supprimer « ${t.label} » ?`)) return;
+    if (!(await confirmAsk({ title: 'Supprimer l’opération', message: `Supprimer « ${stripCard(t.label)} » ? Tu pourras annuler (Ctrl+Z).` }))) return;
     const entries = potData ? potData.entries.filter((e) => e.transaction_id === t.id) : [];
     const { error } = await getSupabase().from('transactions').delete().eq('id', t.id);
     if (error) return setMsg(friendly(error));
@@ -338,6 +393,7 @@ export default function Operations() {
       const sb = getSupabase();
       const r = await sb.from('transactions').insert(t);
       if (r.error) throw r.error;
+      await sb.from('pot_entries').delete().eq('transaction_id', t.id).eq('kind', 'spend'); // imputation recréée par le déclencheur
       if (entries.length) {
         const r2 = await sb.from('pot_entries').insert(entries);
         if (r2.error) throw r2.error;
@@ -389,7 +445,7 @@ export default function Operations() {
 
   async function deleteBatch() {
     const rows = selRows;
-    if (!rows.length || !window.confirm(`Supprimer ${rows.length} opération(s) ?`)) return;
+    if (!rows.length || !(await confirmAsk({ title: 'Supprimer la sélection', message: `Supprimer ${rows.length} opération(s) ? Tu pourras annuler (Ctrl+Z).` }))) return;
     const entries = potData ? potData.entries.filter((e) => sel.has(e.transaction_id)) : [];
     setBusyBatch(true); setMsg('');
     try {
@@ -402,6 +458,7 @@ export default function Operations() {
       setTxs((xs) => xs.filter((x) => !ids.has(x.id)));
       pushUndo(`Suppression de ${rows.length} opération(s)`, async () => {
         for (const c of chunks(rows)) { const r = await getSupabase().from('transactions').insert(c); if (r.error) throw r.error; }
+        for (const c of chunks(rows.map((x) => x.id))) await getSupabase().from('pot_entries').delete().in('transaction_id', c).eq('kind', 'spend');
         for (const c of chunks(entries)) { const r = await getSupabase().from('pot_entries').insert(c); if (r.error) throw r.error; }
       });
       setMsg(`${rows.length} opération(s) supprimée(s).`); setSel(new Set());
@@ -428,7 +485,9 @@ export default function Operations() {
   const sumOf = (list, label) => (list.length === 0 ? '' : list.length === 1 ? label(list[0]) : `${list.length}`);
 
   const accOptions = accounts.map((a) => ({ value: a.id, label: `${a.name}${a.shared ? ' (commun)' : ''}`, node: <><span className={'scopepill ' + (a.shared ? 'commun' : 'perso')}>{a.shared ? 'Commun' : 'Perso'}</span>{a.name}</> }));
-  const catOptions = [{ value: TODO, label: 'À catégoriser' }, ...categoryList().map((c) => ({ value: c.name, label: c.name, node: <Tag name={c.name} color={c.color} /> }))];
+  const sc = sortedCategories();
+  const asOpt = (c) => ({ value: c.name, label: c.name, node: <Tag name={c.name} color={c.color} /> });
+  const catOptions = [{ value: TODO, label: 'À catégoriser' }, ...sc.normal.map(asOpt), ...(sc.normal.length && sc.pots.length ? [{ separator: true }] : []), ...sc.pots.map(asOpt)];
   const accountEdit = accounts.map((a) => ({ value: a.id, label: a.name }));
 
   const onModalSaved = (what) => {
@@ -444,6 +503,12 @@ export default function Operations() {
       <div className="actionbar">
         {accounts.length > 0 && <button className="btn cta" onClick={() => setModal('new')}><PlusIcon />Ajouter une opération</button>}
         {accounts.length > 0 && <button className="btn ghost" onClick={() => setImporting(true)}><UploadIcon />Importer</button>}
+      </div>
+      <div className="quickm" role="group" aria-label="Période">
+        {quickMonths().map((qm) => (
+          <button key={qm.label} className={'chip' + (flt.years.length === 1 && flt.months.length === 1 && flt.years[0] === qm.y && flt.months[0] === qm.m ? ' on' : '')}
+            style={{ '--c': '#7FCBA5' }} title={qm.title} onClick={() => set({ years: [qm.y], months: [qm.m] })}>{qm.label}</button>
+        ))}
       </div>
       <div className="fbar">
         <input type="search" placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -483,7 +548,7 @@ export default function Operations() {
           {batch.prop === 'category' && (
             <select value={batch.value} onChange={(e) => setBatch({ ...batch, value: e.target.value })} aria-label="Catégorie">
               <option value="">À catégoriser</option>
-              {categoryNames().map((c) => <option key={c} value={c}>{c}</option>)}
+              {catOpts.map((c, i) => (c === CATEGORY_SEP ? <option key={`s${i}`} disabled>──────────</option> : <option key={c} value={c}>{c}</option>))}
             </select>
           )}
           {batch.prop === 'account' && (
@@ -533,13 +598,14 @@ export default function Operations() {
                       <Editable className="c-year muted" style={cell('year')} type="date" value={t.date} onSave={saveDate} display={t.date.slice(0, 4)} title="Double-clic pour modifier la date" />
                       <span className="c-label" style={cell('label')}>
                         <Editable className="lbl" type="textarea" value={t.label} title={t.label}
-                          onSave={(nv) => { if (nv.trim()) patchTx(t, { label: nv.trim() }); }} display={t.label} />
+                          onSave={(nv) => { if (nv.trim()) patchTx(t, { label: nv.trim() }); }} display={stripCard(t.label)} />
+                        {dups.has(t.id) && <button className="dupbtn" onClick={() => setDupFor(t)} aria-label="Doublon potentiel : vérifier" title="Doublon potentiel : cliquer pour vérifier"><WarnIcon /></button>}
                         {t.comment && <button className="bubble" onClick={() => setNoteFor(noteFor === t.id ? null : t.id)} aria-label="Voir le commentaire" title="Commentaire"><BubbleIcon /></button>}
                       </span>
                       <Editable className="c-acct muted" style={cell('account')} type="select" options={accountEdit} value={t.account_id}
                         onSave={(nv) => patchTx(t, { account_id: nv })}
                         display={accById[t.account_id] ? <><span className={'scopepill ' + (accById[t.account_id].shared ? 'commun' : 'perso')}>{accById[t.account_id].shared ? 'Commun' : 'Perso'}</span>{accById[t.account_id].name}</> : ''} />
-                      <span className="c-cat" style={cell('category')}><TagSelect value={t.category || ''} onChange={(c) => setCategory(t, c)} options={categoryNames()} /></span>
+                      <span className="c-cat" style={cell('category')}><TagSelect value={t.category || ''} onChange={(c) => setCategory(t, c)} options={catOpts} />{potIcon(t)}</span>
                       <Editable className={'c-amt amt' + (t.amount > 0 ? ' pos' : '')} style={cell('amount')} type="number" value={String(t.amount)}
                         title="Double-clic pour modifier (négatif = dépense)"
                         onSave={(nv) => { const n = Number(String(nv).replace(',', '.').replace(/\s/g, '')); if (Number.isFinite(n) && n !== 0) patchTx(t, { amount: Math.round(n * 100) / 100 }); }}
@@ -576,7 +642,25 @@ export default function Operations() {
         <TxModal tx={modal === 'new' ? null : modal} defaults={modal === 'new' ? defaultsFromFilters(flt) : null}
           accounts={accounts} onClose={() => setModal(null)} onSaved={onModalSaved} />
       )}
-      {veil && <div className="dropveil"><div>Dépose le fichier CSV pour l’importer</div></div>}
+      {dupFor && (
+        <Modal title="Doublon potentiel" onClose={() => setDupFor(null)}>
+          <div className="formgrid flat">
+            <p className="hint" style={{ margin: 0 }}>Même compte, même montant, dates proches et libellés similaires.</p>
+            {[dupFor, ...(dups.get(dupFor.id) || [])].map((x, i) => (
+              <div className="item" key={x.id}>
+                <span>{i === 0 ? <b>Celle-ci</b> : 'Jumelle'} · {dateFr(x.date)} · {stripCard(x.label)}{x.hash && x.hash.startsWith('manual:') ? ' (saisie manuelle)' : ''}</span>
+                <span className="amt">{eur(x.amount, 2)}</span>
+              </div>
+            ))}
+            <div className="form">
+              <button className="btn" onClick={() => confirmNotDup(dupFor)}>Ce n’est pas un doublon</button>
+              <button className="btn danger" onClick={() => { const t = dupFor; setDupFor(null); removeTx(t); }}>Supprimer celle-ci</button>
+              <button className="btn ghost" onClick={() => setDupFor(null)}>Fermer</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {veil && !importing && <div className="dropveil"><div>Dépose le fichier CSV pour l’importer</div></div>}
       {importing && (
         <ImportPanel accounts={accounts} initialFile={importFile} onClose={() => { setImporting(false); setImportFile(null); }}
           onDone={(m) => { setImporting(false); setImportFile(null); setMsg(m); setFlt(EMPTY); setTick((n) => n + 1); }} />

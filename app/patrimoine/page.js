@@ -20,6 +20,7 @@ import Term from '../../components/Term.js';
 import VarTag from '../../components/VarTag.js';
 import { Tag } from '../../components/Tag.js';
 import { Donut, WealthChart, TrendLines } from '../../components/Charts.js';
+import { confirmAsk } from '../../lib/confirm.js';
 
 const TABS = [['vue', 'Patrimoine'], ['maj', 'Mise à jour'], ['simu', 'Simulateur']];
 const num = (s) => Number(String(s).replace(',', '.')) || 0;
@@ -146,7 +147,7 @@ function VueTab({ d, g, lat, reload }) {
   }
 
   async function delAsset(a) {
-    if (!window.confirm(`Supprimer « ${a.name} » et tout son historique ? Cette action est définitive.`)) return;
+    if (!(await confirmAsk({ title: 'Supprimer l’actif', message: `Supprimer « ${a.name} » et tout son historique ? Cette action est définitive.`, requireText: a.name }))) return;
     const { error } = await getSupabase().from('assets').delete().eq('id', a.id);
     if (error) return setMsg(friendly(error));
     reload();

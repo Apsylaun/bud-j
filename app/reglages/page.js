@@ -2,9 +2,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getSupabase } from '../../lib/supabase.js';
 import { loadAccounts, loadRules, loadBalances, reapplyRules, loadCategories, updateRow } from '../../lib/data.js';
-import { categoryNames, categoryList, groupList, SWATCHES, KIND_LABEL, PROTECTED_KINDS } from '../../lib/categories.js';
+import { categoryOptions, categoryList, groupList, SWATCHES, KIND_LABEL, PROTECTED_KINDS, CATEGORY_SEP } from '../../lib/categories.js';
 import { ENVELOPES, BANKS, kindForEnvelope } from '../../lib/accounts.js';
 import { KINDS } from '../../lib/wealth.js';
+import { confirmAsk } from '../../lib/confirm.js';
+import { exportAllJson, exportTransactionsCsv } from '../../lib/export.js';
 import { pushUndo, snapshotOf, onDataChange } from '../../lib/undo.js';
 import { friendly } from '../../lib/errors.js';
 import { Tag } from '../../components/Tag.js';
@@ -13,7 +15,7 @@ import Colors from '../../components/Colors.js';
 import Modal from '../../components/Modal.js';
 import Picto from '../../components/Picto.js';
 import PotModal from '../../components/PotModal.js';
-import { loadPots, loadEntries, buildTree, ownBalances } from '../../lib/pots.js';
+import { loadPots, loadEntries, buildTree, ownBalances, flatNodes } from '../../lib/pots.js';
 import { eur, dateFr, monthLabel } from '../../lib/format.js';
 
 const check = ({ error }) => { if (error) throw error; };
@@ -78,10 +80,10 @@ function AccountModal({ account, banks, onClose, onSaved }) {
 }
 
 // Catégorie : nom, couleur, nature, groupe.
-function CategoryModal({ cat, onClose, onSaved }) {
+function CategoryModal({ cat, potOptions, onClose, onSaved }) {
   const locked = PROTECTED_KINDS.includes(cat.kind);
   const groups = groupList();
-  const [f, setF] = useState({ name: cat.name, color: cat.color, kind: cat.kind, group: cat.group_id || '' });
+  const [f, setF] = useState({ name: cat.name, color: cat.color, kind: cat.kind, group: cat.group_id || '', pot: cat.pot_id || '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -94,12 +96,31 @@ function CategoryModal({ cat, onClose, onSaved }) {
       const renamed = !locked && name !== cat.name;
       if (renamed) check(await sb.rpc('rename_category', { p_old: cat.name, p_new: name }));
       const patch = {};
+      const potChanged = (f.pot || '') !== (cat.pot_id || '');
+      // Lier à un pot place la catégorie dans le groupe « Pots » (créé au besoin).
+      if (potChanged && f.pot && !locked) {
+        const g = groups.find((x) => x.name === 'Pots');
+        let gid = g && g.id;
+        if (!gid) {
+          const r = await sb.from('category_groups').insert({ name: 'Pots', color: '#EDA3C8', sort: groups.length }).select('id').single();
+          check(r); gid = r.data.id;
+        }
+        f.group = gid;
+      }
       if (f.color !== cat.color) patch.color = f.color;
       if (!locked && f.kind !== cat.kind) patch.kind = f.kind;
       if ((f.group || null) !== (cat.group_id || null)) patch.group_id = f.group || null;
       if (Object.keys(patch).length) check(await sb.from('categories').update(patch).eq('id', cat.id));
+      if (potChanged) {
+        if (f.pot) check(await sb.from('category_pots').upsert({ category_id: cat.id, pot_id: f.pot }, { onConflict: 'owner_id,category_id' }));
+        else check(await sb.from('category_pots').delete().eq('category_id', cat.id));
+      }
       pushUndo(`Modification de « ${cat.name} »`, async () => {
         const c = getSupabase();
+        if (potChanged) {
+          if (cat.pot_id) check(await c.from('category_pots').upsert({ category_id: cat.id, pot_id: cat.pot_id }, { onConflict: 'owner_id,category_id' }));
+          else check(await c.from('category_pots').delete().eq('category_id', cat.id));
+        }
         if (renamed) check(await c.rpc('rename_category', { p_old: name, p_new: cat.name }));
         if (Object.keys(patch).length) check(await c.from('categories').update({ color: cat.color, kind: cat.kind, group_id: cat.group_id || null }).eq('id', cat.id));
       });
@@ -128,6 +149,14 @@ function CategoryModal({ cat, onClose, onSaved }) {
             {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           </select>
         </label>
+        {potOptions.length > 0 && (
+          <label className="fld"><span>Pot lié (paie par défaut les opérations de cette catégorie)</span>
+            <select value={f.pot} onChange={(e) => setF({ ...f, pot: e.target.value })} disabled={locked}>
+              <option value="">Aucun pot</option>
+              {potOptions.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            </select>
+          </label>
+        )}
         <Colors value={f.color} onPick={(color) => setF({ ...f, color })} />
         {err && <p className="err">{err}</p>}
         <div className="form">
@@ -239,7 +268,8 @@ export default function Reglages() {
   const banks = [...new Set([...accounts.map((a) => a.bank).filter((b) => b && b !== 'À préciser'), ...BANKS])];
 
   const delAccount = (a) => {
-    if (window.confirm(`Supprimer « ${a.name} » et toutes ses opérations ? Cette action est définitive.`)) attempt(async () => check(await sb.from('accounts').delete().eq('id', a.id)));
+    confirmAsk({ title: 'Supprimer le compte', message: `Supprimer « ${a.name} » et toutes ses opérations ? Cette action est définitive.`, requireText: a.name })
+      .then((ok) => ok && attempt(async () => check(await sb.from('accounts').delete().eq('id', a.id))));
   };
   const addCat = (e) => {
     e.preventDefault();
@@ -252,18 +282,21 @@ export default function Reglages() {
     });
   };
   const delCat = (c) => {
-    if (window.confirm(`Supprimer « ${c.name} » ? Les opérations concernées repasseront en « à catégoriser ». Cette action est définitive.`)) {
-      attempt(async () => check(await sb.rpc('delete_category', { p_name: c.name })));
-    }
+    confirmAsk({ title: 'Supprimer la catégorie', message: `Supprimer « ${c.name} » ? Les opérations concernées repasseront en « à catégoriser ». Cette action est définitive.`, requireText: c.name })
+      .then((ok) => ok && attempt(async () => check(await sb.rpc('delete_category', { p_name: c.name }))));
   };
   const delGroup = (g) => {
-    if (window.confirm(`Supprimer le groupe « ${g.name} » ? Ses catégories ne sont pas supprimées.`)) attempt(async () => check(await sb.from('category_groups').delete().eq('id', g.id)));
+    confirmAsk({ title: 'Supprimer le groupe', message: `Supprimer le groupe « ${g.name} » ? Ses catégories ne sont pas supprimées.` })
+      .then((ok) => ok && attempt(async () => check(await sb.from('category_groups').delete().eq('id', g.id))));
   };
 
   const potTree = potData ? buildTree(potData.pots, ownBalances(potData.entries)) : [];
+  const byLabel = (a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' });
+  const sortedCats = { normal: cats.filter((c) => !c.pot_id).sort(byLabel), pots: cats.filter((c) => c.pot_id).sort(byLabel) };
   const delPot = (p) => {
     const warn = (potData && potData.entries.some((e) => e.pot_id === p.id)) || (p.kids && p.kids.length) ? ' Son historique (et celui de ses sous-objectifs) sera perdu.' : '';
-    if (window.confirm(`Supprimer « ${p.name} » ?${warn} Cette action est définitive.`)) attempt(async () => check(await sb.from('pots').delete().eq('id', p.id)));
+    confirmAsk({ title: 'Supprimer le pot', message: `Supprimer « ${p.name} » ?${warn} Cette action est définitive.`, requireText: p.name })
+      .then((ok) => ok && attempt(async () => check(await sb.from('pots').delete().eq('id', p.id))));
   };
   const potRow = (p, kid) => (
     <div className={'item' + (kid ? ' kid' : '')} key={p.id}>
@@ -343,15 +376,15 @@ export default function Reglages() {
           {catsOk && (
             <>
               <p className="hint">Les catégories sont communes aux deux utilisateurs. Renommer ou supprimer une catégorie met à jour toutes les opérations.</p>
-              {cats.map((c) => (
+              {[...sortedCats.normal, null, ...sortedCats.pots].map((c, i) => (c === null ? (sortedCats.normal.length && sortedCats.pots.length ? <hr key="sep" className="chksep" /> : null) : (
                 <div className="item" key={c.id}>
-                  <span><Tag name={c.name} color={c.color} /><span className="badge">{KIND_LABEL[c.kind]}</span>{c.group && <span className="badge">{c.group}</span>}</span>
+                  <span><Tag name={c.name} color={c.color} />{c.pot_id && <span className="badge">🐷 pot</span>}<span className="badge">{KIND_LABEL[c.kind]}</span>{c.group && <span className="badge">{c.group}</span>}</span>
                   <span className="form">
                     <button className="btn ghost sm" onClick={() => setModal({ type: 'cat', item: c })}>Modifier</button>
                     {!PROTECTED_KINDS.includes(c.kind) && <button className="btn danger sm" onClick={() => delCat(c)}>Suppr.</button>}
                   </span>
                 </div>
-              ))}
+              )))}
               <form onSubmit={addCat} style={{ marginTop: 14 }}>
                 <div className="form">
                   <input type="text" placeholder="Nouveau tag (ex : Cadeaux)" value={cat.name} onChange={(e) => setCat({ ...cat, name: e.target.value })} required />
@@ -407,10 +440,21 @@ export default function Reglages() {
       <form className="form" onSubmit={addRule} style={{ marginTop: 12 }}>
         <input type="text" placeholder="Mot-clé (ex : martin yann)" value={rule.pattern} onChange={(e) => setRule({ ...rule, pattern: e.target.value })} required />
         <select value={rule.category} onChange={(e) => setRule({ ...rule, category: e.target.value })}>
-          {categoryNames().map((c) => <option key={c}>{c}</option>)}
+          {categoryOptions().map((c, i) => (c === CATEGORY_SEP ? <option key={`s${i}`} disabled>──────────</option> : <option key={c}>{c}</option>))}
         </select>
         <button className="btn">Ajouter</button>
       </form>
+        </div>
+      </details>
+
+      <details className="toggle sec-ops">
+        <summary>Sauvegarde</summary>
+        <div className="body">
+          <p className="hint">Télécharge une copie de tes données (comptes, opérations, catégories, pots, patrimoine). Le fichier contient des informations financières : range-le dans un endroit sûr. Fais-le régulièrement, avant tout gros ménage.</p>
+          <div className="form">
+            <button className="btn" onClick={() => attempt(async () => { const n = await exportAllJson(); setMsg(`Sauvegarde téléchargée (${n} lignes).`); })}>Tout exporter (JSON)</button>
+            <button className="btn ghost" onClick={() => attempt(async () => { const n = await exportTransactionsCsv(); setMsg(`${n} opérations exportées.`); })}>Opérations (CSV)</button>
+          </div>
         </div>
       </details>
 
@@ -437,7 +481,7 @@ export default function Reglages() {
 
 
       {modal && modal.type === 'account' && <AccountModal account={modal.item} banks={banks} onClose={() => setModal(null)} onSaved={saved} />}
-      {modal && modal.type === 'cat' && <CategoryModal cat={modal.item} onClose={() => setModal(null)} onSaved={saved} />}
+      {modal && modal.type === 'cat' && <CategoryModal cat={modal.item} potOptions={potData ? flatNodes(potTree) : []} onClose={() => setModal(null)} onSaved={saved} />}
       {modal && modal.type === 'group' && <GroupModal group={modal.item} onClose={() => setModal(null)} onSaved={saved} />}
       {modal && modal.type === 'pot' && potData && (
         <PotModal pot={modal.item} orig={modal.item ? potData.pots.find((x) => x.id === modal.item.id) : null} parent={modal.parent}

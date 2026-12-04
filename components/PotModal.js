@@ -9,6 +9,7 @@ import Modal from './Modal.js';
 import Colors from './Colors.js';
 import Term from './Term.js';
 import EmojiPicker from './EmojiPicker.js';
+import { confirmAsk } from '../lib/confirm.js';
 
 const FaceIcon = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" /><circle cx="9" cy="10" r="1.2" fill="currentColor" /><circle cx="15" cy="10" r="1.2" fill="currentColor" /><path d="M8 14.5c1 1.6 2.4 2.3 4 2.3s3-.7 4-2.3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
@@ -53,7 +54,7 @@ export default function PotModal({ pot, orig, parent, mains = [], sortBase = 0, 
 
   async function remove() {
     const warn = hasEntries || (pot.kids && pot.kids.length) ? ' Son historique (et celui de ses sous-objectifs) sera perdu.' : '';
-    if (!window.confirm(`Supprimer « ${pot.name} » ?${warn} Cette action est définitive.`)) return;
+    if (!(await confirmAsk({ title: 'Supprimer le pot', message: `Supprimer « ${pot.name} » ?${warn} Cette action est définitive.`, requireText: pot.name }))) return;
     const { error } = await getSupabase().from('pots').delete().eq('id', pot.id);
     if (error) return setErr(friendly(error));
     onSaved();
