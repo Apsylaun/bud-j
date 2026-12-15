@@ -221,5 +221,12 @@ drop trigger if exists tx_default_pot_trg on public.transactions;
 create trigger tx_default_pot_trg after insert or update of category, amount, date, account_id on public.transactions
   for each row execute function public.tx_default_pot();
 
+-- ===== v11 : règles de catégorisation communes, numéro de compte d'import =====
+-- Les règles sont partagées (comme les catégories) : chacun voit et applique les règles de l'autre.
+drop policy if exists rules_all on public.rules;
+create policy rules_all on public.rules for all to authenticated using (true) with check (true);
+-- Numéro de compte lu dans les fichiers bancaires : détecte un import dans le mauvais compte.
+alter table public.accounts add column if not exists import_ref text;
+
 -- Recharge le cache du schéma de l'API.
 notify pgrst, 'reload schema';

@@ -504,3 +504,11 @@ hr.chksep{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
   .txhead{position:sticky;top:0;z-index:12;background:var(--bg)}
   .txhead>span{position:relative}
 }
+
+/* ===== v11 ===== */
+.sankey-bar{display:flex;justify-content:flex-end;margin-bottom:4px}
+.sankey-full{position:fixed;inset:0;z-index:95;background:var(--bg);padding:10px 14px;overflow:auto}
+.catgrid{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.catbtn{background:none;border:0;padding:2px;cursor:pointer;font-size:15px;border-radius:12px}
+.catbtn .tag{padding:8px 14px;font-size:15px}
+.catbtn:disabled{opacity:.5}

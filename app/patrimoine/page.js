@@ -300,20 +300,21 @@ function VueTab({ d, g, lat, reload }) {
 
 function Modals({ modal, d, g, lat, close, done }) {
   const perso = d.accounts.filter((a) => !a.shared);
-  if (modal.type === 'asset') return <AssetModal asset={modal.asset} accounts={perso} onClose={close} onSaved={done} />;
+  if (modal.type === 'asset') return <AssetModal asset={modal.asset} accounts={perso} latest={modal.asset ? lat[modal.asset.id] : null} onClose={close} onSaved={done} />;
   if (modal.type === 'hist') return <HistoryModal asset={modal.asset} g={g} onClose={close} onChange={() => done()} />;
   return <ImportModal accounts={perso} assets={d.assets} lat={lat} onClose={close} onDone={done} />;
 }
 
-function AssetModal({ asset, accounts, onClose, onSaved }) {
+function AssetModal({ asset, accounts, latest, onClose, onSaved }) {
   const a = asset || {};
   const [f, setF] = useState({
     name: a.name || '', type: a.asset_type || 'ETF', cls: a.asset_class || 'Actions',
     account: a.account_id || (asset ? '' : (accounts[0] ? accounts[0].id : '')),
     isin: a.isin || '', ticker: a.ticker || '',
     qty: a.quantity != null ? String(a.quantity) : '', pru: '', invested: a.invested != null ? String(a.invested) : '',
-    value: '', date: today(),
+    value: asset && latest ? String(latest.value) : '', date: today(),
   });
+  const value0 = asset && latest ? String(latest.value) : '';
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (p) => setF((x) => ({ ...x, ...p }));
@@ -336,7 +337,24 @@ function AssetModal({ asset, accounts, onClose, onSaved }) {
         const before = snapshotOf(asset, row);
         const { error } = await sb.from('assets').update(row).eq('id', asset.id);
         if (error) throw error;
-        pushUndo(`Modification de « ${asset.name} »`, () => updateRow('assets', asset.id, before));
+        // Valeur corrigée à la main : relevé à la date choisie (mis à jour s'il existe déjà ce jour-là, sinon ajouté).
+        let valueUndo = null;
+        if (f.value !== '' && (f.value !== value0 || (latest && f.date !== latest.date))) {
+          const nv = num(f.value);
+          const ex = await sb.from('asset_values').select('id,value').eq('asset_id', asset.id).eq('date', f.date).limit(1);
+          if (ex.error) throw ex.error;
+          if (ex.data && ex.data.length) {
+            const old = ex.data[0];
+            const r = await sb.from('asset_values').update({ value: nv }).eq('id', old.id);
+            if (r.error) throw r.error;
+            valueUndo = async () => { const x = await getSupabase().from('asset_values').update({ value: old.value }).eq('id', old.id); if (x.error) throw x.error; };
+          } else {
+            const r = await sb.from('asset_values').insert({ asset_id: asset.id, date: f.date, value: nv }).select('id').single();
+            if (r.error) throw r.error;
+            valueUndo = async () => { const x = await getSupabase().from('asset_values').delete().eq('id', r.data.id); if (x.error) throw x.error; };
+          }
+        }
+        pushUndo(`Modification de « ${asset.name} »`, async () => { await updateRow('assets', asset.id, before); if (valueUndo) await valueUndo(); });
       } else {
         const { data, error } = await sb.from('assets').insert(row).select('id').single();
         if (error) throw error;
@@ -374,9 +392,9 @@ function AssetModal({ asset, accounts, onClose, onSaved }) {
             <select value={f.cls} onChange={(e) => set({ cls: e.target.value })}>{CLASSES.map((c) => <option key={c}>{c}</option>)}</select>
           </label>
         </div>
-        {!asset && (
+        {(
           <div className="form">
-            <label className="fld"><span>Valeur actuelle (€)</span><input type="text" inputMode="decimal" className="num" value={f.value} onChange={(e) => set({ value: e.target.value })} /></label>
+            <label className="fld"><span>{asset ? 'Valeur (€) — correction manuelle' : 'Valeur actuelle (€)'}</span><input type="text" inputMode="decimal" className="num" value={f.value} onChange={(e) => set({ value: e.target.value })} /></label>
             <label className="fld"><span>À la date du</span><input type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} /></label>
           </div>
         )}

@@ -21,6 +21,7 @@ export default function ImportPanel({ accounts, initialFile, onDone, onClose }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [over, setOver] = useState(false);
+  const [force, setForce] = useState(false);
 
   useEffect(() => { loadRules().then(setRules).catch(() => {}); }, []);
 
@@ -32,6 +33,18 @@ export default function ImportPanel({ accounts, initialFile, onDone, onClose }) 
   const onFile = (e) => { const f = e.target.files && e.target.files[0]; if (f) loadFile(f); };
   // Fichier déposé sur la page : chargé dès l'ouverture de la fenêtre.
   useEffect(() => { if (initialFile) loadFile(initialFile); }, [initialFile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Compte : le numéro lu dans le fichier présélectionne le compte déjà associé ; une incohérence est signalée.
+  const ref = parsed && parsed.meta ? parsed.meta.accountRef : null;
+  useEffect(() => {
+    setForce(false);
+    if (!ref) return;
+    const m = accounts.find((a) => a.import_ref === ref);
+    if (m) setAccountId(m.id);
+  }, [ref, accounts]);
+  const chosen = accounts.find((a) => a.id === accountId);
+  const mismatch = !!(ref && chosen && chosen.import_ref && chosen.import_ref !== ref);
+  const refOwner = ref ? accounts.find((a) => a.import_ref === ref) : null;
 
   // Doublons : empreintes déjà présentes sur ce compte, sur la plage de dates du fichier.
   useEffect(() => {
@@ -83,6 +96,8 @@ export default function ImportPanel({ accounts, initialFile, onDone, onClose }) 
       if (balance != null && balanceDate) {
         await sb.from('account_balances').upsert({ account_id: accountId, date: balanceDate, balance }, { onConflict: 'account_id,date' });
       }
+      // Première importation d'un fichier avec numéro de compte : on mémorise le lien compte ↔ numéro.
+      if (ref && chosen && !chosen.import_ref) await sb.from('accounts').update({ import_ref: ref }).eq('id', accountId);
       pushUndo(`Import de ${ids.length} opération(s)`, async () => {
         for (let i = 0; i < ids.length; i += 100) {
           const { error: e2 } = await getSupabase().from('transactions').delete().in('id', ids.slice(i, i + 100));
@@ -149,8 +164,14 @@ export default function ImportPanel({ accounts, initialFile, onDone, onClose }) 
             )}
           </>
         )}
+        {mismatch && (
+          <div className="warn">
+            Ce fichier porte le numéro de compte {ref}, déjà associé à {refOwner ? `« ${refOwner.name} »` : 'un autre compte'}, pas à « {chosen.name} ».
+            <label className="check" style={{ marginTop: 6 }}><input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> Importer quand même dans « {chosen.name} »</label>
+          </div>
+        )}
         <div className="form">
-          <button className="btn" onClick={doImport} disabled={busy || fresh.length === 0}>
+          <button className="btn" onClick={doImport} disabled={busy || fresh.length === 0 || (mismatch && !force)}>
             {busy ? 'Import…' : `Importer ${fresh.length} opération${fresh.length > 1 ? 's' : ''}`}
           </button>
           <button className="btn ghost" onClick={onClose}>Annuler</button>

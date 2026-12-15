@@ -59,7 +59,7 @@ function AccountModal({ account, banks, onClose, onSaved }) {
         </label>
         <label className="fld"><span>Type d’<Term k="enveloppe">enveloppe</Term></span>
           <select value={f.envelope} onChange={(e) => setF({ ...f, envelope: e.target.value, kind: kindForEnvelope(e.target.value) })}>
-            {ENVELOPES.map((x) => <option key={x}>{x}</option>)}
+            {(ENVELOPES.includes(f.envelope) ? ENVELOPES : [f.envelope, ...ENVELOPES]).map((x) => <option key={x}>{x}</option>)}
           </select>
         </label>
         <label className="fld"><span><Term k="typecompte">Type de compte</Term></span>
@@ -268,8 +268,17 @@ export default function Reglages() {
   const banks = [...new Set([...accounts.map((a) => a.bank).filter((b) => b && b !== 'À préciser'), ...BANKS])];
 
   const delAccount = (a) => {
-    confirmAsk({ title: 'Supprimer le compte', message: `Supprimer « ${a.name} » et toutes ses opérations ? Cette action est définitive.`, requireText: a.name })
-      .then((ok) => ok && attempt(async () => check(await sb.from('accounts').delete().eq('id', a.id))));
+    const shared = !!a.shared;
+    confirmAsk({
+      title: shared ? 'Supprimer le compte commun' : 'Supprimer le compte',
+      message: shared
+        ? `« ${a.name} » est un compte commun : sa suppression efface ses opérations pour vous deux, sans retour possible. Une sauvegarde complète (JSON) sera téléchargée avant la suppression.`
+        : `Supprimer « ${a.name} » et toutes ses opérations ? Cette action est définitive.`,
+      requireText: a.name, confirmLabel: shared ? 'Sauvegarder puis supprimer' : 'Supprimer',
+    }).then((ok) => ok && attempt(async () => {
+      if (shared) await exportAllJson();
+      check(await sb.from('accounts').delete().eq('id', a.id));
+    }));
   };
   const addCat = (e) => {
     e.preventDefault();
@@ -470,12 +479,16 @@ export default function Reglages() {
 
 
       <details className="toggle sec-save">
-        <summary>Sauvegarde</summary>
+        <summary>Sauvegarde et sécurité</summary>
         <div className="body">
           <p className="hint">Télécharge une copie de tes données (comptes, opérations, catégories, pots, patrimoine). Le fichier contient des informations financières : range-le dans un endroit sûr. Fais-le régulièrement, avant tout gros ménage.</p>
           <div className="form">
             <button className="btn" onClick={() => attempt(async () => { const n = await exportAllJson(); setMsg(`Sauvegarde téléchargée (${n} lignes).`); })}>Tout exporter (JSON)</button>
             <button className="btn ghost" onClick={() => attempt(async () => { const n = await exportTransactionsCsv(); setMsg(`${n} opérations exportées.`); })}>Opérations (CSV)</button>
+          </div>
+          <p className="hint" style={{ marginTop: 14 }}>Téléphone perdu ou ordinateur partagé : déconnecte cet appareil et tous les autres. Il faudra te reconnecter partout.</p>
+          <div className="form">
+            <button className="btn danger" onClick={() => confirmAsk({ title: 'Déconnecter tous les appareils', message: 'Toutes tes sessions seront fermées, y compris celle-ci.', confirmLabel: 'Déconnecter partout' }).then((ok) => ok && getSupabase().auth.signOut({ scope: 'global' }))}>Déconnecter tous mes appareils</button>
           </div>
         </div>
       </details>

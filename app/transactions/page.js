@@ -125,6 +125,49 @@ function Editable({ value, display, type = 'text', options, onSave, className = 
 }
 
 // Fenêtre d'ajout / modification d'une opération (commentaire et règle de catégorisation inclus).
+// File de catégorisation : une opération à la fois, avec les catégories en gros boutons (adapté au mobile).
+function CatQueue({ ids, txs, accounts, onPick, onClose }) {
+  const byId = useMemo(() => Object.fromEntries(txs.map((x) => [x.id, x])), [txs]);
+  const [i, setI] = useState(0);
+  const [rule, setRule] = useState(false);
+  const [pattern, setPattern] = useState('');
+  const [busy, setBusy] = useState(false);
+  const t = byId[ids[i]];
+  useEffect(() => { setRule(false); setPattern(t ? suggestPattern(t.label) : ''); }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sc = sortedCategories();
+  const acc = t ? accounts.find((a) => a.id === t.account_id) : null;
+  async function pick(name) {
+    setBusy(true);
+    try { await onPick(t, name, rule ? pattern : null); setI((n) => n + 1); } finally { setBusy(false); }
+  }
+  const btn = (c) => <button key={c.name} type="button" className="catbtn" disabled={busy} onClick={() => pick(c.name)}><Tag name={c.name} color={c.color} /></button>;
+  return (
+    <Modal title={t ? `Catégoriser · ${i + 1}/${ids.length}` : 'Catégoriser'} onClose={onClose}>
+      {!t ? (
+        <div className="formgrid flat"><p style={{ margin: 0 }}>Terminé : {ids.length} opération{ids.length > 1 ? 's' : ''} passée{ids.length > 1 ? 's' : ''} en revue.</p><button className="btn" onClick={onClose}>Fermer</button></div>
+      ) : (
+        <div className="formgrid flat">
+          <div className="item">
+            <span><b>{stripCard(t.label)}</b><br /><span className="muted">{dateFr(t.date)}{acc ? ` · ${acc.name}` : ''}</span></span>
+            <span className={'amt ' + (t.amount < 0 ? 'neg' : 'pos')}>{eur(t.amount, 2)}</span>
+          </div>
+          <div className="catgrid">
+            {sc.normal.map(btn)}
+            {sc.normal.length > 0 && sc.pots.length > 0 && <span className="chipsep" aria-hidden="true" />}
+            {sc.pots.map(btn)}
+          </div>
+          <label className="check"><input type="checkbox" checked={rule} onChange={(e) => setRule(e.target.checked)} /> Créer une règle pour les libellés contenant :</label>
+          {rule && <input type="text" value={pattern} onChange={(e) => setPattern(e.target.value)} aria-label="Motif de la règle" />}
+          <div className="form">
+            <button className="btn ghost" disabled={i === 0 || busy} onClick={() => setI(i - 1)}>← Précédent</button>
+            <button className="btn ghost" disabled={busy} onClick={() => setI(i + 1)}>Passer →</button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 function TxModal({ tx, defaults, accounts, onClose, onSaved }) {
   const isNew = !tx;
   const d0 = defaults || {};
@@ -261,6 +304,7 @@ export default function Operations() {
   const [dragKey, setDragKey] = useState(null);
   const [overKey, setOverKey] = useState(null);
   const [dupFor, setDupFor] = useState(null);
+  const [queue, setQueue] = useState(null);
 
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
@@ -374,8 +418,27 @@ export default function Operations() {
     if (error) { setMsg(friendly(error)); setTick((n) => n + 1); return; }
     pushUndo(label, () => updateRow('transactions', t.id, before));
   }
-  const setCategory = (t, category) =>
-    patchTx(t, category ? { category, cat_source: 'manual' } : { category: null, cat_source: null }, 'Changement de catégorie');
+  const setCategory = async (t, category) => {
+    await patchTx(t, category ? { category, cat_source: 'manual' } : { category: null, cat_source: null }, 'Changement de catégorie');
+    // Le lien catégorie → pot (déclencheur SQL) a pu créer ou retirer une imputation : on relit les imputations.
+    if (potData) loadEntries().then((e) => setPotData((pd) => (pd ? { ...pd, entries: e } : pd))).catch(() => {});
+  };
+  async function pickCat(t, category, pattern) {
+    await setCategory(t, category);
+    if (pattern && pattern.trim()) {
+      const sb = getSupabase();
+      const r = await sb.from('rules').insert({ pattern: pattern.trim().toLowerCase(), category }).select('id').single();
+      if (r.error) { setMsg(friendly(r.error)); return; }
+      await reapplyRules(await loadRules());
+      setTick((n) => n + 1);
+      pushUndo('Ajout de règle', async () => {
+        const d = await getSupabase().from('rules').delete().eq('id', r.data.id);
+        if (d.error) throw d.error;
+        await reapplyRules(await loadRules());
+      });
+    }
+  }
+  const todoCount = txs.filter((x) => !x.category).length;
 
   // Confirme que l'opération et ses jumelles sont légitimes (plus de signalement).
   async function confirmNotDup(t) {
@@ -527,6 +590,7 @@ export default function Operations() {
           <button key={qm.label} className={'chip' + (flt.years.length === 1 && flt.months.length === 1 && flt.years[0] === qm.y && flt.months[0] === qm.m ? ' on' : '')}
             style={{ '--c': '#7FCBA5' }} title={qm.title} onClick={() => set({ years: [qm.y], months: [qm.m] })}>{qm.label}</button>
         ))}
+        {todoCount > 0 && <button className="btn sm" style={{ marginLeft: 'auto' }} onClick={() => setQueue(txs.filter((x) => !x.category).sort((a, b) => b.date.localeCompare(a.date)).map((x) => x.id))}>Catégoriser un par un ({todoCount})</button>}
       </div>
       <div className="fbar">
         <input type="search" placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -661,6 +725,7 @@ export default function Operations() {
         <TxModal tx={modal === 'new' ? null : modal} defaults={modal === 'new' ? defaultsFromFilters(flt) : null}
           accounts={accounts} onClose={() => setModal(null)} onSaved={onModalSaved} />
       )}
+      {queue && <CatQueue ids={queue} txs={txs} accounts={accounts} onPick={pickCat} onClose={() => setQueue(null)} />}
       {dupFor && (
         <Modal title="Doublon potentiel" onClose={() => setDupFor(null)}>
           <div className="formgrid flat">

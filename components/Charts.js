@@ -1,4 +1,5 @@
 'use client';
+import { useEffect, useState } from 'react';
 import {
   ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Sankey,
   LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, AreaChart, Area,
@@ -74,20 +75,36 @@ function SankeyLink({ sourceX, targetX, sourceY, targetY, sourceControlX, target
 }
 
 export function FlowSankey({ data }) {
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setFull(false); };
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
+  }, [full]);
   if (!data) return <Empty />;
+  const base = Math.max(420, data.nodes.length * 46);
+  const height = full ? Math.max(base, (typeof window !== 'undefined' ? window.innerHeight : 800) - 90) : base;
   return (
-    <div className="scroll-x">
-      <div style={{ minWidth: 620 }}>
-        <ResponsiveContainer width="100%" height={Math.max(420, data.nodes.length * 46)}>
-          <Sankey
-            data={data} nodePadding={34} nodeWidth={10} iterations={64}
-            margin={{ top: 8, right: 170, bottom: 8, left: 130 }}
-            link={<SankeyLink />}
-            node={<SankeyNode />}
-          >
-            <Tooltip formatter={(v) => eur(v)} contentStyle={TIP} />
-          </Sankey>
-        </ResponsiveContainer>
+    <div className={full ? 'sankey-full' : ''}>
+      <div className="sankey-bar">
+        <button className="btn ghost sm" onClick={() => setFull(!full)} aria-label={full ? 'Quitter le plein écran' : 'Afficher en plein écran'}>{full ? '✕ Fermer' : '⤢ Plein écran'}</button>
+      </div>
+      <div className="scroll-x">
+        <div style={{ minWidth: full ? 900 : 620 }}>
+          <ResponsiveContainer width="100%" height={height}>
+            <Sankey
+              data={data} nodePadding={34} nodeWidth={10} iterations={64}
+              margin={{ top: 8, right: 170, bottom: 8, left: 130 }}
+              link={<SankeyLink />}
+              node={<SankeyNode />}
+            >
+              <Tooltip formatter={(v) => eur(v)} contentStyle={TIP} />
+            </Sankey>
+          </ResponsiveContainer>
+        </div>
       </div>
     </div>
   );

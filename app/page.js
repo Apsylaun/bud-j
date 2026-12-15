@@ -5,6 +5,8 @@ import { loadAccounts, loadTransactions, loadBalanceHistory } from '../lib/data.
 import { summarize, totals, agg, byMonth, pivot, sankey, seriesByCategory, inScope } from '../lib/analytics.js';
 import { UNCATEGORIZED, categoryList, colorOf, registerExtraColors, groupOf, sortedCategories } from '../lib/categories.js';
 import { cacheGet, cacheSet } from '../lib/cache.js';
+import { loadGaps } from '../lib/reconcile.js';
+import { FilterMenu, Checklist } from '../components/FilterMenu.js';
 import { eur, resolvePeriod, monthLabel } from '../lib/format.js';
 import { PeriodPicker, Seg } from '../components/Filters.js';
 import { useUser } from '../components/User.js';
@@ -42,6 +44,8 @@ export default function Dashboard() {
   const [period, setPeriod] = useState({ preset: '3m' });
   const [scope, setScope] = useState('perso');
   const [cats, setCats] = useState([]);
+  const [gaps, setGaps] = useState(() => (cacheGet('gaps') || []));
+  useEffect(() => { loadGaps().then((g) => { cacheSet('gaps', g); setGaps(g); }).catch(() => {}); }, []);
   const [tab, setTab] = useState('repartition');
   const [pd, setPd] = useState({ pots: [], entries: [], months: [] });
   const [excl, setExcl] = useState(false);
@@ -131,6 +135,14 @@ export default function Dashboard() {
     if (i === 0) status = 'En cours';
     else if (list.length === 0) { status = 'À faire'; note = 'rien d’importé'; }
     else if (nTodo > 0) { status = 'À faire'; note = `${nTodo} à catégoriser`; }
+    // Écart entre les opérations importées et les soldes de la banque (import manquant, doublon…).
+    const g = i > 0 ? gaps.filter((x) => x.month === m) : [];
+    if (g.length) {
+      const tot = g.reduce((s, x) => s + x.gap, 0);
+      const txt = `écart de ${eur(Math.abs(tot), 2)} avec la banque`;
+      note = status === 'À faire' ? `${note} · ${txt}` : txt;
+      status = 'À faire';
+    }
     return { m, status, note };
   });
 
@@ -263,11 +275,10 @@ export default function Dashboard() {
         <div className="warn">{todo} opération{todo > 1 ? 's' : ''} à catégoriser. <Link href="/transactions?todo=1">Catégoriser</Link></div>
       )}
 
-      <div className="chips" aria-label="Filtrer les dépenses par catégorie">
-        {[...normalChips, ...(normalChips.length && potChips.length ? [null] : []), ...potChips, UNCATEGORIZED].map((c) => (c === null
-          ? <span key="sep" className="chipsep" aria-hidden="true" />
-          : <button key={c} className={'chip' + (cats.includes(c) ? ' on' : '')} style={{ '--c': colorOf(c) }} onClick={() => toggle(c)}>{c}</button>))}
-        {cats.length > 0 && <button className="chip" onClick={() => setCats([])}>Tout afficher</button>}
+      <div className="fbar" style={{ margin: '0 0 8px' }}>
+        <FilterMenu label="Catégories" summary={cats.length === 0 ? '' : cats.length === 1 ? cats[0] : `${cats.length}`} active={cats.length > 0}>
+          <Checklist options={[...normalChips, ...(normalChips.length && potChips.length ? [null] : []), ...potChips, UNCATEGORIZED].map((c) => (c === null ? { separator: true } : { value: c, label: c, node: <Tag name={c} color={colorOf(c)} /> }))} value={cats} onChange={setCats} />
+        </FilterMenu>
       </div>
       {pd.pots.length > 0 && (
         <label className="check" style={{ margin: '8px 0' }}>
