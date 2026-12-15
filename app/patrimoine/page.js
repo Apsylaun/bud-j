@@ -72,6 +72,20 @@ function VueTab({ d, g, lat, reload }) {
   const [closed, setClosed] = useState({});
   const [modal, setModal] = useState(null);
   const [msg, setMsg] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  // Cours automatiques (Yahoo Finance) pour les actifs ayant une quantité et un ISIN ou un ticker.
+  async function refreshPrices() {
+    setRefreshing(true); setMsg('');
+    try {
+      const { data } = await getSupabase().auth.getSession();
+      const res = await fetch('/api/prices/refresh', { method: 'POST', headers: { Authorization: `Bearer ${data.session ? data.session.access_token : ''}` } });
+      if (!res.ok) throw new Error(`Erreur ${res.status}`);
+      const j = await res.json();
+      const extra = [...(j.skipped || []), ...(j.errors || [])];
+      setMsg(`${j.updated} cours mis à jour.${extra.length ? ` ${extra.slice(0, 3).join(' · ')}${extra.length > 3 ? ` … (+${extra.length - 3})` : ''}` : ''}`);
+      reload();
+    } catch (e) { setMsg(friendly(e)); } finally { setRefreshing(false); }
+  }
   const { assets } = d;
   const ago = monthAgoDate(today());
 
@@ -234,6 +248,7 @@ function VueTab({ d, g, lat, reload }) {
             <span className="form">
               <button className="btn" onClick={() => setModal({ type: 'asset', asset: null })}>+ Ajouter</button>
               <button className="btn ghost" onClick={() => setModal({ type: 'import' })}>Importer</button>
+              <button className="btn ghost" disabled={refreshing} onClick={refreshPrices}>{refreshing ? 'Actualisation…' : 'Actualiser les cours'}</button>
             </span>
           </div>
           <div className="toolbar">
