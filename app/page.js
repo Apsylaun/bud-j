@@ -6,6 +6,7 @@ import { summarize, totals, agg, byMonth, pivot, sankey, seriesByCategory, inSco
 import { UNCATEGORIZED, categoryList, colorOf, registerExtraColors, groupOf, sortedCategories } from '../lib/categories.js';
 import { cacheGet, cacheSet } from '../lib/cache.js';
 import { loadGaps } from '../lib/reconcile.js';
+import BankIcon from '../components/BankIcon.js';
 import { FilterMenu, Checklist } from '../components/FilterMenu.js';
 import { eur, resolvePeriod, monthLabel } from '../lib/format.js';
 import { PeriodPicker, Seg } from '../components/Filters.js';
@@ -49,8 +50,8 @@ export default function Dashboard() {
   const [tab, setTab] = useState('repartition');
   const [pd, setPd] = useState({ pots: [], entries: [], months: [] });
   const [excl, setExcl] = useState(false);
-  const [accOpen, setAccOpen] = useState(true);
-  useEffect(() => { try { if (localStorage.getItem('budj.accOpen') === '0') setAccOpen(false); } catch (e) { /* ouvert par défaut */ } }, []);
+  const [accOpen, setAccOpen] = useState(false);
+  useEffect(() => { try { if (localStorage.getItem('budj.accOpen') === '1') setAccOpen(true); } catch (e) { /* fermé par défaut */ } }, []);
   const [state, setState] = useState({ loading: true, error: null });
 
   // Puces triées A→Z : catégories normales, séparateur, catégories liées à un pot.
@@ -189,7 +190,7 @@ export default function Dashboard() {
           const b = wealth ? accountValue(a, wealth.assets, g, wealth.hist, ago) : null;
           return (
             <Link href="/patrimoine" key={a.id} className="accrow" style={{ color: 'inherit', textDecoration: 'none' }}>
-              <span>{a.name}<span className="meta" style={{ display: 'block' }}><span className={'scopepill ' + (a.shared ? 'commun' : 'perso')}>{a.shared ? 'Commun' : 'Perso'}</span>{a.bank}{a.envelope ? ` · ${a.envelope}` : ''}</span></span>
+              <span>{a.name}<span className="meta" style={{ display: 'block' }}><span className={'scopepill ' + (a.shared ? 'commun' : 'perso')}>{a.shared ? 'Commun' : 'Perso'}</span><BankIcon bank={a.bank} size={16} /> {a.bank}{a.envelope ? ` · ${a.envelope}` : ''}</span></span>
               <span className="right">
                 {v === null ? <span className="muted">–</span> : eur(v)}{' '}
                 {v !== null && b !== null && b !== 0 && <VarTag diff={r2(v - b)} base={b} />}

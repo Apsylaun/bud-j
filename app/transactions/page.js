@@ -7,6 +7,7 @@ import { stripCard } from '../../lib/parsers.js';
 import { findDuplicates } from '../../lib/duplicates.js';
 import { cacheGet, cacheSet } from '../../lib/cache.js';
 import PigBank from '../../components/PigBank.js';
+import BankIcon from '../../components/BankIcon.js';
 import { suggestPattern, norm } from '../../lib/rules.js';
 import { eur, dateFr } from '../../lib/format.js';
 import { pushUndo, snapshotOf, onDataChange } from '../../lib/undo.js';
@@ -565,7 +566,8 @@ export default function Operations() {
   const active = JSON.stringify(flt) !== JSON.stringify(EMPTY);
   const sumOf = (list, label) => (list.length === 0 ? '' : list.length === 1 ? label(list[0]) : `${list.length}`);
 
-  const accOptions = accounts.map((a) => ({ value: a.id, label: `${a.name}${a.shared ? ' (commun)' : ''}`, node: <><span className={'scopepill ' + (a.shared ? 'commun' : 'perso')}>{a.shared ? 'Commun' : 'Perso'}</span>{a.name}</> }));
+  // Filtre de compte : seulement les comptes courants (les autres n'ont pas d'opérations à filtrer).
+  const accOptions = accounts.filter((a) => !a.account_kind || a.account_kind === 'Courant').map((a) => ({ value: a.id, label: `${a.name}${a.shared ? ' (commun)' : ''}`, node: <><span className={'scopepill ' + (a.shared ? 'commun' : 'perso')}>{a.shared ? 'Commun' : 'Perso'}</span>{a.name}</> }));
   const sc = sortedCategories();
   const asOpt = (c) => ({ value: c.name, label: c.name, node: <Tag name={c.name} color={c.color} /> });
   const catOptions = [{ value: TODO, label: 'À catégoriser' }, ...sc.normal.map(asOpt), ...(sc.normal.length && sc.pots.length ? [{ separator: true }] : []), ...sc.pots.map(asOpt)];
@@ -687,7 +689,7 @@ export default function Operations() {
                       </span>
                       <Editable className="c-acct muted" style={cell('account')} type="select" options={accountEdit} value={t.account_id}
                         onSave={(nv) => patchTx(t, { account_id: nv })}
-                        display={accById[t.account_id] ? <><span className={'scopepill ' + (accById[t.account_id].shared ? 'commun' : 'perso')}>{accById[t.account_id].shared ? 'Commun' : 'Perso'}</span>{accById[t.account_id].name}</> : ''} />
+                        display={accById[t.account_id] ? <span className="c-acct" title={accById[t.account_id].name}><span className={'scopepill ' + (accById[t.account_id].shared ? 'commun' : 'perso')}>{accById[t.account_id].shared ? 'Commun' : 'Perso'}</span><BankIcon bank={accById[t.account_id].bank} size={20} /></span> : ''} />
                       <span className="c-cat" style={cell('category')}><TagSelect value={t.category || ''} onChange={(c) => setCategory(t, c)} options={catOpts} />{potIcon(t)}</span>
                       <Editable className={'c-amt amt' + (t.amount > 0 ? ' pos' : '')} style={cell('amount')} type="number" value={String(t.amount)}
                         title="Double-clic pour modifier (négatif = dépense)"

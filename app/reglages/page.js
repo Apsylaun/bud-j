@@ -6,6 +6,7 @@ import { categoryOptions, categoryList, groupList, SWATCHES, KIND_LABEL, PROTECT
 import { ENVELOPES, BANKS, kindForEnvelope } from '../../lib/accounts.js';
 import { KINDS } from '../../lib/wealth.js';
 import { confirmAsk } from '../../lib/confirm.js';
+import PigBank from '../../components/PigBank.js';
 import { exportAllJson, exportTransactionsCsv } from '../../lib/export.js';
 import { pushUndo, snapshotOf, onDataChange } from '../../lib/undo.js';
 import { friendly } from '../../lib/errors.js';
@@ -387,7 +388,7 @@ export default function Reglages() {
               <p className="hint">Les catégories sont communes aux deux utilisateurs. Renommer ou supprimer une catégorie met à jour toutes les opérations.</p>
               {[...sortedCats.normal, null, ...sortedCats.pots].map((c, i) => (c === null ? (sortedCats.normal.length && sortedCats.pots.length ? <hr key="sep" className="chksep" /> : null) : (
                 <div className="item" key={c.id}>
-                  <span><Tag name={c.name} color={c.color} />{c.pot_id && <span className="badge">🐷 pot</span>}<span className="badge">{KIND_LABEL[c.kind]}</span>{c.group && <span className="badge">{c.group}</span>}</span>
+                  <span><Tag name={c.name} color={c.color} /><span className="badge">{KIND_LABEL[c.kind]}</span>{c.pot_id ? <span className="badge"><PigBank fill={1} color="#F4A0C4" size={14} label="Pot" /> Pots</span> : c.group && <span className="badge">{c.group}</span>}</span>
                   <span className="form">
                     <button className="btn ghost sm" onClick={() => setModal({ type: 'cat', item: c })}>Modifier</button>
                     {!PROTECTED_KINDS.includes(c.kind) && <button className="btn danger sm" onClick={() => delCat(c)}>Suppr.</button>}

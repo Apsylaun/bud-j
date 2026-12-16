@@ -6,7 +6,7 @@ const title = Courier_Prime({ subsets: ['latin'], weight: ['400', '700'], variab
 const roboto = Roboto({ subsets: ['latin'], weight: ['400', '500', '700'], variable: '--font-roboto', display: 'swap' });
 
 export const metadata = { title: 'Bud-J', description: 'Budget, pots et patrimoine' };
-export const viewport = { width: 'device-width', initialScale: 1, themeColor: '#ffffff' };
+export const viewport = { width: 'device-width', initialScale: 1, themeColor: '#FFF7EB' };
 
 export default function RootLayout({ children }) {
   return (

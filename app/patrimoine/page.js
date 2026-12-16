@@ -21,6 +21,7 @@ import VarTag from '../../components/VarTag.js';
 import { Tag } from '../../components/Tag.js';
 import { Donut, WealthChart, TrendLines } from '../../components/Charts.js';
 import { confirmAsk } from '../../lib/confirm.js';
+import BankIcon from '../../components/BankIcon.js';
 
 const TABS = [['vue', 'Patrimoine'], ['maj', 'Mise à jour'], ['simu', 'Simulateur']];
 const num = (s) => Number(String(s).replace(',', '.')) || 0;
@@ -171,9 +172,12 @@ function VueTab({ d, g, lat, reload }) {
     <div className="arow" key={r.a.id}>
       <span className="a-name">
         <span className="avatar" style={{ '--c': colorOf(r.a.asset_class) }}>{initials(r.a.name)}</span>
-        <span className="nm" title={r.a.name}>{r.a.name}</span>
+        <span className="nmwrap">
+          <span className="nm" title={r.a.name}>{r.a.name}</span>
+          {(r.a.isin || r.a.ticker) && <span className="a-sub">{[r.a.isin, r.a.ticker].filter(Boolean).join(' · ')}</span>}
+        </span>
       </span>
-      <span className="a-acct"><Tag name={r.a.envelope} color={envColor(r.a.envelope)} /></span>
+      <span className="a-acct"><BankIcon bank={r.a.bank} size={18} /><Tag name={r.a.envelope} color={envColor(r.a.envelope)} /></span>
       <span className="a-pct">{r.pct.toFixed(2).replace('.', ',')} %</span>
       <span className="a-val">{eur(r.v)}</span>
       <span className="a-gain">
