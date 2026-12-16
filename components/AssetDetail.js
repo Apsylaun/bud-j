@@ -1,0 +1,172 @@
+'use client';
+import { useEffect, useMemo, useState } from 'react';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
+import Modal from './Modal.js';
+import BankIcon from './BankIcon.js';
+import { FilterMenu, Checklist } from './FilterMenu.js';
+import { getSupabase } from '../lib/supabase.js';
+import { eur, dateFr } from '../lib/format.js';
+import { gainOf, fmtPct } from '../lib/wealth.js';
+
+const COLORS = ['#7FB2E5', '#F4A0C4', '#7FCBA5', '#F4B183', '#B7A4E3', '#E6C96B'];
+const RANGES = [['1M', 31], ['3M', 92], ['6M', 183], ['1A', 366]];
+const num = (x, d = 2) => (x == null ? '–' : Number(x).toLocaleString('fr-FR', { maximumFractionDigits: d }));
+const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+
+async function fetchInfo(asset, summary) {
+  const { data } = await getSupabase().auth.getSession();
+  const q = new URLSearchParams();
+  if (asset.ticker) q.set('ticker', asset.ticker);
+  if (asset.isin) q.set('isin', asset.isin);
+  if (!summary) q.set('summary', '0');
+  const res = await fetch(`/api/prices/info?${q}`, { headers: { Authorization: `Bearer ${data.session ? data.session.access_token : ''}` } });
+  if (!res.ok) throw new Error(`Erreur ${res.status}`);
+  return res.json();
+}
+
+// Série d'un actif : cours de marché (Yahoo, 1 an) si disponible, sinon valeurs enregistrées dans l'app.
+const ownSeries = (list) => (list || []).map((p) => ({ date: p.date, v: p.value }));
+
+export default function AssetDetail({ asset, assets, g, onClose }) {
+  const own = g[asset.id] || [];
+  const last = own.length ? own[own.length - 1] : null;
+  const [info, setInfo] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [range, setRange] = useState('1A');
+  const [others, setOthers] = useState([]);
+  const [extra, setExtra] = useState({}); // id → série de marché des autres lignes
+
+  useEffect(() => {
+    let off = false;
+    if (!asset.ticker && !asset.isin) { setLoading(false); return undefined; }
+    fetchInfo(asset, true).then((j) => { if (!off) setInfo(j); }).catch(() => {}).finally(() => { if (!off) setLoading(false); });
+    return () => { off = true; };
+  }, [asset.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Lignes à superposer : cours de marché si l'actif a un ISIN / ticker, sinon ses valeurs enregistrées.
+  useEffect(() => {
+    let off = false;
+    for (const id of others) {
+      const a = assets.find((x) => x.id === id);
+      if (!a || extra[id] !== undefined) continue;
+      if (a.ticker || a.isin) fetchInfo(a, false).then((j) => { if (!off) setExtra((e) => ({ ...e, [id]: (j.history || []).map((h) => ({ date: h.date, v: h.close })) })); }).catch(() => { if (!off) setExtra((e) => ({ ...e, [id]: null })); });
+      else setExtra((e) => ({ ...e, [id]: null }));
+    }
+    return () => { off = true; };
+  }, [others]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const market = info && info.history && info.history.length ? info.history.map((h) => ({ date: h.date, v: h.close })) : null;
+  const mainSeries = market || ownSeries(own);
+  const normalized = others.length > 0;
+
+  const chart = useMemo(() => {
+    const from = daysAgo(RANGES.find((r) => r[0] === range)[1]);
+    const lines = [{ key: 'main', label: asset.name, series: mainSeries }];
+    for (const id of others) {
+      const a = assets.find((x) => x.id === id);
+      if (a) lines.push({ key: id, label: a.name, series: extra[id] || ownSeries(g[id]) });
+    }
+    const cut = lines.map((l) => ({ ...l, series: l.series.filter((p) => p.date >= from) })).filter((l) => l.series.length);
+    if (!cut.length) return { data: [], lines: [] };
+    const start = normalized ? cut.reduce((m, l) => (l.series[0].date > m ? l.series[0].date : m), '') : '';
+    const dates = [...new Set(cut.flatMap((l) => l.series.map((p) => p.date)))].filter((d) => d >= start).sort();
+    const data = dates.map((d) => ({ date: d }));
+    for (const l of cut) {
+      let i = 0, cur = null, base = null;
+      for (const row of data) {
+        while (i < l.series.length && l.series[i].date <= row.date) { cur = l.series[i].v; i++; }
+        if (cur != null && base == null) base = cur;
+        if (cur != null) row[l.key] = normalized ? Math.round((cur / base) * 10000) / 100 : cur;
+      }
+    }
+    return { data, lines: cut };
+  }, [mainSeries, others, extra, range, normalized, g, assets, asset.name]);
+
+  // Variations (marché si possible, sinon valeurs enregistrées).
+  const variation = (days) => {
+    const s = mainSeries;
+    if (s.length < 2) return null;
+    const lastP = s[s.length - 1];
+    const ref = [...s].reverse().find((p) => p.date <= daysAgo(days));
+    return ref && ref.v > 0 ? ((lastP.v - ref.v) / ref.v) * 100 : null;
+  };
+  const gain = last ? gainOf(asset, last.value) : null;
+  const sum = info && info.summary;
+  const choices = assets.filter((a) => a.id !== asset.id && (g[a.id] || a.ticker || a.isin));
+
+  return (
+    <Modal title={asset.name} onClose={onClose}>
+      <div className="assetdet">
+        <p className="hint" style={{ margin: 0 }}>
+          <BankIcon bank={asset.bank} size={16} /> {asset.bank || ''} {asset.envelope ? `· ${asset.envelope}` : ''}<br />
+          {asset.isin ? `ISIN ${asset.isin}` : 'ISIN non renseigné'} · {info && info.ticker ? `Ticker ${info.ticker}` : asset.ticker ? `Ticker ${asset.ticker}` : 'Ticker non renseigné'} · Devise {(sum && sum.currency) || 'EUR'}
+        </p>
+
+        <div className="kv" style={{ marginTop: 8 }}>
+          <div><small>Valeur{last ? ` au ${dateFr(last.date)}` : ''}</small><b>{last ? eur(last.value, 2) : '–'}</b></div>
+          {asset.quantity ? <div><small>Quantité</small><b>{num(asset.quantity, 4)}</b></div> : null}
+          {gain ? <div><small>+/- value</small><b className={gain.abs < 0 ? 'neg' : 'pos'}>{eur(gain.abs, 2)} ({fmtPct(gain.pct)})</b></div> : null}
+          {[['1 jour', 1], ['1 mois', 31], ['1 an', 366]].map(([l, d]) => {
+            const v = variation(d);
+            return <div key={l}><small>Variation {l}</small><b className={v != null && v < 0 ? 'neg' : v != null ? 'pos' : ''}>{v == null ? '–' : fmtPct(v)}</b></div>;
+          })}
+        </div>
+
+        <h3>Évolution</h3>
+        <div className="form" style={{ alignItems: 'center' }}>
+          <div className="seg">{RANGES.map(([k]) => <button key={k} className={range === k ? 'on' : ''} onClick={() => setRange(k)}>{k}</button>)}</div>
+          {choices.length > 0 && (
+            <FilterMenu label="Comparer avec" summary={others.length ? `${others.length}` : ''} active={others.length > 0}>
+              <Checklist options={choices.map((a) => ({ value: a.id, label: a.name }))} value={others} onChange={setOthers} />
+            </FilterMenu>
+          )}
+        </div>
+        <p className="hint" style={{ margin: '4px 0' }}>
+          {normalized ? 'Base 100 au début de la période commune.' : market ? 'Cours de marché (Yahoo Finance), en €.' : 'Valeurs enregistrées dans l’app.'}
+          {loading ? ' Chargement…' : ''}
+        </p>
+        {chart.data.length > 1 ? (
+          <ResponsiveContainer width="100%" height={260}>
+            <LineChart data={chart.data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+              <CartesianGrid stroke="var(--line)" vertical={false} />
+              <XAxis dataKey="date" tickFormatter={(d) => dateFr(d).slice(0, 5)} tick={{ fontSize: 12, fill: 'var(--muted)' }} minTickGap={24} />
+              <YAxis width={52} domain={['auto', 'auto']} tick={{ fontSize: 12, fill: 'var(--muted)' }} tickFormatter={(v) => num(v, normalized ? 0 : 0)} />
+              <Tooltip labelFormatter={(d) => dateFr(d)} formatter={(v) => (normalized ? num(v, 1) : eur(v, 2))} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 8, color: 'var(--ink)' }} />
+              {chart.lines.length > 1 && <Legend />}
+              {chart.lines.map((l, i) => <Line key={l.key} type="monotone" dataKey={l.key} name={l.label} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />)}
+            </LineChart>
+          </ResponsiveContainer>
+        ) : <p className="muted">Pas assez de points sur cette période.</p>}
+
+        <h3>Résumé du fonds</h3>
+        {loading && <p className="muted">Chargement…</p>}
+        {!loading && !sum && <p className="muted">Résumé indisponible (placement sans ISIN/ticker, produit non coté, ou source momentanément inaccessible).</p>}
+        {sum && (
+          <>
+            <div className="kv">
+              {sum.fee != null && <div><small>Frais annuels</small><b>{num(sum.fee)} %</b></div>}
+              {sum.yield != null && <div><small>Rendement du dividende</small><b>{num(sum.yield)} %</b></div>}
+              {sum.category && <div><small>Catégorie</small><b>{sum.category}</b></div>}
+              {sum.family && <div><small>Société</small><b>{sum.family}</b></div>}
+              {sum.totalAssets != null && <div><small>Encours</small><b>{eur(sum.totalAssets, 0)}</b></div>}
+              {sum.low52 != null && sum.high52 != null && <div><small>Plus bas / haut 52 sem.</small><b>{num(sum.low52)} – {num(sum.high52)}</b></div>}
+            </div>
+            {sum.holdings.length > 0 && <>
+              <h3>Principales lignes</h3>
+              {sum.holdings.slice(0, 10).map((h) => (
+                <div className="barrow" key={h.name}><span>{h.name}</span><span className="bar"><i style={{ width: `${Math.min(100, h.pct * 4)}%` }} /></span><b>{num(h.pct, 1)} %</b></div>
+              ))}
+            </>}
+            {sum.sectors.length > 0 && <>
+              <h3>Répartition par secteur</h3>
+              {sum.sectors.map((s) => (
+                <div className="barrow" key={s.label}><span>{s.label}</span><span className="bar"><i style={{ width: `${Math.min(100, s.pct * 2)}%` }} /></span><b>{num(s.pct, 1)} %</b></div>
+              ))}
+            </>}
+            <p className="hint">Répartition géographique : non fournie par la source. Données Yahoo Finance, indicatives.</p>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

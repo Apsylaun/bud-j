@@ -22,6 +22,7 @@ import { Tag } from '../../components/Tag.js';
 import { Donut, WealthChart, TrendLines } from '../../components/Charts.js';
 import { confirmAsk } from '../../lib/confirm.js';
 import BankIcon from '../../components/BankIcon.js';
+import AssetDetail from '../../components/AssetDetail.js';
 
 const TABS = [['vue', 'Patrimoine'], ['maj', 'Mise à jour'], ['simu', 'Simulateur']];
 const num = (s) => Number(String(s).replace(',', '.')) || 0;
@@ -169,7 +170,7 @@ function VueTab({ d, g, lat, reload }) {
   }
 
   const renderRow = (r) => (
-    <div className="arow" key={r.a.id}>
+    <div className="arow clickable" key={r.a.id} onClick={() => setModal({ type: 'detail', asset: r.a })}>
       <span className="a-name">
         <span className="avatar" style={{ '--c': colorOf(r.a.asset_class) }}>{initials(r.a.name)}</span>
         <span className="nmwrap">
@@ -184,7 +185,7 @@ function VueTab({ d, g, lat, reload }) {
         {r.gain ? <><span className={r.gain.abs < 0 ? 'neg' : 'pos'}>{sgn(r.gain.abs)}</span><VarTag pct={r.gain.pct} /></> : <span className="muted">–</span>}
       </span>
       <span className="a-var">{r.var1 ? <VarTag pct={r.var1.pct} /> : <span className="muted">–</span>}</span>
-      <span className="a-menu">
+      <span className="a-menu" onClick={(e) => e.stopPropagation()}>
         <FilterMenu className="rowmenu" align="right" label="⋯">
           <button className="btn ghost sm" onClick={() => setModal({ type: 'hist', asset: r.a })}>Historique</button>
           <button className="btn ghost sm" onClick={() => setModal({ type: 'asset', asset: r.a })}>Modifier</button>
@@ -320,6 +321,7 @@ function VueTab({ d, g, lat, reload }) {
 function Modals({ modal, d, g, lat, close, done }) {
   const perso = d.accounts.filter((a) => !a.shared);
   if (modal.type === 'asset') return <AssetModal asset={modal.asset} accounts={perso} latest={modal.asset ? lat[modal.asset.id] : null} onClose={close} onSaved={done} />;
+  if (modal.type === 'detail') return <AssetDetail asset={modal.asset} assets={d.assets} g={g} onClose={close} />;
   if (modal.type === 'hist') return <HistoryModal asset={modal.asset} g={g} onClose={close} onChange={() => done()} />;
   return <ImportModal accounts={perso} assets={d.assets} lat={lat} onClose={close} onDone={done} />;
 }

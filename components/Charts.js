@@ -12,14 +12,15 @@ const TICK = { fontSize: 12, fill: 'var(--muted)' };
 const Empty = () => <p className="muted pad">Aucune donnée sur cette sélection.</p>;
 const short = (v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1).replace('.0', '')} k` : v);
 
-export function CategoryPie({ data }) {
+export function CategoryPie({ data, onSelect }) {
   const total = data.reduce((s, d) => s + d.value, 0);
   if (!total) return <Empty />;
   return (
     <div className="pie">
       <ResponsiveContainer width="100%" height={260}>
         <PieChart>
-          <Pie data={data} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="92%" paddingAngle={1} stroke="none" isAnimationActive={false}>
+          <Pie data={data} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="92%" paddingAngle={1} stroke="none" isAnimationActive={false}
+            onClick={(d) => onSelect && d && onSelect(d.name)} style={onSelect ? { cursor: 'pointer' } : undefined}>
             {data.map((d) => <Cell key={d.name} fill={d.color || colorOf(d.name)} />)}
           </Pie>
           <Tooltip formatter={(v) => eur(v)} contentStyle={TIP} />
@@ -27,7 +28,8 @@ export function CategoryPie({ data }) {
       </ResponsiveContainer>
       <ul className="legend">
         {data.map((d) => (
-          <li key={d.name}>
+          <li key={d.name} className={onSelect ? 'clickable' : ''} role={onSelect ? 'button' : undefined} tabIndex={onSelect ? 0 : undefined}
+            onClick={() => onSelect && onSelect(d.name)} onKeyDown={(e) => { if (onSelect && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(d.name); } }}>
             <i style={{ background: d.color || colorOf(d.name) }} />
             <span>{d.name}</span>
             <b>{eur(d.value)}</b>
@@ -39,10 +41,10 @@ export function CategoryPie({ data }) {
   );
 }
 
-function SankeyNode({ x, y, width, height, payload }) {
+function SankeyNode({ x, y, width, height, payload, onSelect }) {
   const left = payload.depth === 0;
   return (
-    <g>
+    <g style={onSelect && payload.depth > 0 ? { cursor: 'pointer' } : undefined} onClick={() => onSelect && payload.depth > 0 && onSelect(payload.name)}>
       <rect x={x} y={y} width={width} height={height} fill={colorOf(payload.name)} rx={2} />
       <text
         x={left ? x - 6 : x + width + 6} y={y + height / 2} dy="0.35em" fontSize={12}
@@ -74,7 +76,7 @@ function SankeyLink({ sourceX, targetX, sourceY, targetY, sourceControlX, target
   );
 }
 
-export function FlowSankey({ data }) {
+export function FlowSankey({ data, onSelect }) {
   const [full, setFull] = useState(false);
   useEffect(() => {
     if (!full) return undefined;
@@ -99,7 +101,7 @@ export function FlowSankey({ data }) {
               data={data} nodePadding={34} nodeWidth={10} iterations={64}
               margin={{ top: 8, right: 170, bottom: 8, left: 130 }}
               link={<SankeyLink />}
-              node={<SankeyNode />}
+              node={<SankeyNode onSelect={onSelect} />}
             >
               <Tooltip formatter={(v) => eur(v)} contentStyle={TIP} />
             </Sankey>
@@ -129,13 +131,13 @@ export function TrendLines({ data, series, xKey = 'month', xFormat = monthLabel 
   );
 }
 
-export function PivotTable({ data }) {
+export function PivotTable({ data, onSelect }) {
   const { months, income, expense, tot, grand } = data;
   if (!months.length) return <Empty />;
   const cell = (v) => (v ? eur(v) : '–');
-  const lines = (list) => list.map((o) => (
+  const lines = (list, clickable) => list.map((o) => (
     <tr key={o.name}>
-      <td>{o.name}</td>
+      <td className={clickable && onSelect ? 'clickable' : ''} onClick={() => clickable && onSelect && onSelect(o.name)}>{o.name}</td>
       {months.map((m) => <td key={m}>{cell(o.values[m])}</td>)}
       <td><b>{eur(o.total)}</b></td>
     </tr>
@@ -155,8 +157,8 @@ export function PivotTable({ data }) {
           <tr><th>Catégorie</th>{months.map((m) => <th key={m}>{monthLabel(m)}</th>)}<th>Total</th></tr>
         </thead>
         <tbody>
-          {income.length > 0 && sec('Revenus')}{lines(income)}
-          {expense.length > 0 && sec('Dépenses')}{lines(expense)}
+          {income.length > 0 && sec('Revenus')}{lines(income, false)}
+          {expense.length > 0 && sec('Dépenses')}{lines(expense, true)}
           {sumRow('Total revenus', 'income', 'sum')}
           {sumRow('Total dépenses', 'expense', 'sum')}
           {sumRow('Solde', 'net', 'sum')}

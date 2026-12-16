@@ -7,8 +7,9 @@ import { UNCATEGORIZED, categoryList, colorOf, registerExtraColors, groupOf, sor
 import { cacheGet, cacheSet } from '../lib/cache.js';
 import { loadGaps } from '../lib/reconcile.js';
 import BankIcon from '../components/BankIcon.js';
+import CategoryDetail from '../components/CategoryDetail.js';
 import { FilterMenu, Checklist } from '../components/FilterMenu.js';
-import { eur, resolvePeriod, monthLabel } from '../lib/format.js';
+import { eur, resolvePeriod, monthLabel, dateFr } from '../lib/format.js';
 import { PeriodPicker, Seg } from '../components/Filters.js';
 import { useUser } from '../components/User.js';
 import Term from '../components/Term.js';
@@ -48,6 +49,10 @@ export default function Dashboard() {
   const [gaps, setGaps] = useState(() => (cacheGet('gaps') || []));
   useEffect(() => { loadGaps().then((g) => { cacheSet('gaps', g); setGaps(g); }).catch(() => {}); }, []);
   const [tab, setTab] = useState('repartition');
+  const [by, setBy] = useState('cat'); // 'cat' | 'group' : répartition, évolution et tableau
+  const [evoSel, setEvoSel] = useState([]);
+  const [evoMode, setEvoMode] = useState('global'); // 'global' | 'cat' | 'group'
+  const [detail, setDetail] = useState(null);
   const [pd, setPd] = useState({ pots: [], entries: [], months: [] });
   const [excl, setExcl] = useState(false);
   const [accOpen, setAccOpen] = useState(false);
@@ -85,7 +90,7 @@ export default function Dashboard() {
     if (c) { setAccounts(c.a); setTxs(c.t); setPd(c.pd); setState({ loading: false, error: null }); } else setState({ loading: true, error: null });
     Promise.all([
       loadAccounts(),
-      loadTransactions({ ...range, select: 'id,account_id,date,amount,category' }),
+      loadTransactions({ ...range, select: 'id,account_id,date,label,amount,category' }),
       Promise.all([loadPots(), loadEntries(), loadPotMonths()]).catch(() => [[], [], []]),
     ])
       .then(([a, t, p]) => { if (!off) { registerExtraColors(Object.fromEntries(p[0].filter((x) => x.color).map((x) => [x.name, x.color]))); const pdn = { pots: p[0], entries: p[1], months: p[2] }; cacheSet(ck, { a, t, pd: pdn }); setAccounts(a); setTxs(t); setPd(pdn); setState({ loading: false, error: null }); } })
@@ -106,10 +111,25 @@ export default function Dashboard() {
   const todo = txs.filter((t) => !t.category && byId[t.account_id] && inScope(byId[t.account_id], scope)).length;
   const toggle = (c) => setCats((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
 
+  // Vue par groupe : les dépenses sont regroupées sous le groupe de leur catégorie (sinon sous leur propre nom).
+  const viewRows = useMemo(() => (by === 'group' ? rows.map((r) => (r.kind === 'expense' ? { ...r, category: groupOf(r.category) || r.category } : r)) : rows), [rows, by]);
+  const txById = useMemo(() => Object.fromEntries(txs.map((t) => [t.id, t])), [txs]);
+  const periodLabel = range.from && range.to ? `${dateFr(range.from)} – ${dateFr(range.to)}` : 'période choisie';
+  // Un nom peut être un groupe (→ toutes ses catégories) ou une catégorie.
+  function openDetail(name) {
+    const members = [...new Set(rows.filter((r) => r.kind === 'expense' && groupOf(r.category) === name).map((r) => r.category))];
+    if (members.length) setDetail({ title: name, isGroup: true, cats: members });
+    else if (rows.some((r) => r.kind === 'expense' && r.category === name)) setDetail({ title: name, isGroup: false, cats: [name] });
+  }
+  const evoRows = useMemo(() => (evoMode === 'group' ? rows.map((r) => (r.kind === 'expense' ? { ...r, category: groupOf(r.category) || r.category } : r)) : rows), [rows, evoMode]);
+  const evo = useMemo(() => seriesByCategory(evoRows), [evoRows]);
+  const evoTotals = useMemo(() => Object.fromEntries(evo.cats.map((c) => [c, evo.data.reduce((s, d) => s + (d[c] || 0), 0)])), [evo]);
+  const evoNames = useMemo(() => [...evo.cats].sort((a, b) => evoTotals[b] - evoTotals[a]), [evo, evoTotals]);
+  const evoShown = evoSel.length ? evoSel.filter((c) => evo.cats.includes(c)) : evoNames.slice(0, 6);
+
   const trend = useMemo(() => {
-    if (cats.length) {
-      const s = seriesByCategory(rows);
-      return { data: s.data, series: s.cats.map((c) => ({ key: c, label: c, color: colorOf(c) })) };
+    if (evoMode !== 'global') {
+      return { data: evo.data, series: evoShown.map((c) => ({ key: c, label: c, color: colorOf(c) })) };
     }
     return {
       data: byMonth(allRows),
@@ -119,7 +139,7 @@ export default function Dashboard() {
         { key: 'net', label: 'Solde', color: '#9AB3C9', dash: '5 4' },
       ],
     };
-  }, [rows, allRows, cats]);
+  }, [allRows, evoMode, evo, evoShown]);
 
   // ----- blocs -----
   const today = new Date().toISOString().slice(0, 10);
@@ -290,23 +310,46 @@ export default function Dashboard() {
       <div className="tabs" role="tablist">
         {TABS.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
+      {(tab === 'repartition' || tab === 'tableau') && (
+        <div className="seg" role="group" aria-label="Regroupement" style={{ marginBottom: 8 }}>
+          <button className={by === 'cat' ? 'on' : ''} onClick={() => { setBy('cat'); setEvoSel([]); }}>Catégories</button>
+          <button className={by === 'group' ? 'on' : ''} onClick={() => { setBy('group'); setEvoSel([]); }}>Groupes</button>
+        </div>
+      )}
       <div className={'panel scope-' + SCOPE_CLS[scope]}>
         {state.loading ? <p className="muted">Chargement…</p> : (
           <>
-            {tab === 'repartition' && <CategoryPie data={agg(rows, 'expense').filter((d) => d.value > 0)} />}
+            {tab === 'repartition' && <CategoryPie data={agg(viewRows, 'expense').filter((d) => d.value > 0)} onSelect={openDetail} />}
+            {tab === 'repartition' && <p className="hint">Clique sur une ligne ou une part pour voir les dépenses concernées.</p>}
             {tab === 'flux' && <p className="hint" style={{ marginTop: 0 }}><Term k="flux">Flux</Term> : revenus → groupes de catégories → catégories. Les groupes se règlent dans Réglages.</p>}
-            {tab === 'flux' && <FlowSankey data={sankey(rows, alloc, groupOf)} />}
+            {tab === 'flux' && <FlowSankey data={sankey(rows, alloc, groupOf)} onSelect={openDetail} />}
             {tab === 'flux' && kpi.net < 0 && <p className="hint">Le déficit ({eur(kpi.net)}) est ajouté aux revenus pour équilibrer les flux.</p>}
             {tab === 'flux' && scope === 'perso' && pd.pots.length > 0 && !alloc && (
               <p className="hint">Pour voir l’excédent réparti par pots : coche « Exclure les dépenses payées par un pot » et clôture les mois concernés.</p>
             )}
+            {tab === 'evolution' && (
+              <div className="seg" role="group" aria-label="Évolution" style={{ marginBottom: 8 }}>
+                {[['global', 'Global'], ['cat', 'Catégories'], ['group', 'Groupes']].map(([k, l]) => (
+                  <button key={k} className={evoMode === k ? 'on' : ''} onClick={() => { setEvoMode(k); setEvoSel([]); }}>{l}</button>
+                ))}
+              </div>
+            )}
+            {tab === 'evolution' && evoMode !== 'global' && evoNames.length > 0 && (
+              <div className="fbar" style={{ margin: '0 0 8px' }}>
+                <FilterMenu label={evoMode === 'group' ? 'Groupes affichés' : 'Catégories affichées'} summary={evoSel.length ? `${evoSel.length}` : 'Top 6'} active={evoSel.length > 0}>
+                  <Checklist options={evoNames.map((c) => ({ value: c, label: c, node: <Tag name={c} color={colorOf(c)} /> }))} value={evoSel} onChange={setEvoSel} />
+                </FilterMenu>
+              </div>
+            )}
             {tab === 'evolution' && <TrendLines data={trend.data} series={trend.series} />}
-            {tab === 'tableau' && <PivotTable data={pivot(rows)} />}
+            {tab === 'tableau' && <PivotTable data={pivot(viewRows)} onSelect={openDetail} />}
           </>
         )}
       </div>
 
       </div>
+
+      {detail && <CategoryDetail title={detail.title} isGroup={detail.isGroup} cats={detail.cats} rows={rows} txById={txById} accById={byId} periodLabel={periodLabel} onClose={() => setDetail(null)} />}
 
       <p className="settings-link"><Link href="/reglages" className="btn ghost sm">Réglages</Link></p>
     </>
