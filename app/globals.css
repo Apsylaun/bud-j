@@ -1,8 +1,8 @@
 
 /* Palette pastel : accent par section (fills pastel, texte un cran plus soutenu) */
 :root{
-  --bg:#FFF7EB;--surface:#FFF7EB;--sidebar:#FFF7EB;--tint:#FBEFDC;--ink:#37352F;--muted:#8A8985;--line:#EFE2CF;--hover:#F8EAD4;
-  --accent:#37352F;--accent-hover:#1F1E1B;--accent-soft:#F5E9D6;--accent-ink:#37352F;--on-accent:#fff;
+  --bg:#FFFBF5;--surface:#FFFBF5;--sidebar:#FFFBF5;--tint:#FBF3E6;--ink:#37352F;--muted:#8A8985;--line:#EFE5D6;--hover:#F9EFDF;
+  --accent:#37352F;--accent-hover:#1F1E1B;--accent-soft:#F6EEE0;--accent-ink:#37352F;--on-accent:#fff;
   --pos:#5BAF86;--err:#E08278;--warn-bg:#FCF5DE;--warn-ink:#6B5A25;
   --brand:var(--accent);--brand-ink:var(--on-accent);
   --head:var(--font-roboto),Roboto,"Helvetica Neue",Arial,sans-serif;
@@ -440,7 +440,7 @@ emoji-picker{--background:var(--bg);--border-color:var(--line);--input-border-co
 .scopepill.commun{background:color-mix(in srgb,var(--scope-commun) 45%,transparent);color:color-mix(in srgb,var(--scope-commun) 40%,var(--ink))}
 .scopepill.conso{background:color-mix(in srgb,var(--scope-conso) 45%,transparent);color:var(--muted)}
 .txrow.scope-perso{box-shadow:inset 3px 0 0 var(--scope-perso)}
-.txrow.scope-commun{box-shadow:inset 3px 0 0 var(--scope-commun);background:color-mix(in srgb,var(--scope-commun) 7%,transparent)}
+.txrow.scope-commun{box-shadow:inset 3px 0 0 var(--scope-commun)}
 .seg button.on.perso{background:color-mix(in srgb,var(--scope-perso) 45%,transparent);color:var(--ink)}
 .seg button.on.commun{background:color-mix(in srgb,var(--scope-commun) 55%,transparent);color:var(--ink)}
 .seg button.on.conso{background:color-mix(in srgb,var(--scope-conso) 55%,transparent);color:var(--ink)}
@@ -514,8 +514,6 @@ hr.chksep{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
 .catbtn:disabled{opacity:.5}
 
 /* ===== v11.2 ===== */
-.txrow.scope-commun{box-shadow:inset 4px 0 0 var(--scope-commun);background:color-mix(in srgb,var(--scope-commun) 18%,transparent)}
-.txrow.scope-commun:hover{background:color-mix(in srgb,var(--scope-commun) 26%,transparent)}
 .bankico{border-radius:6px;object-fit:contain;vertical-align:middle;flex:none}
 .bankico.fb{display:inline-grid;place-items:center;font-weight:700;color:var(--ink)}
 .c-acct{display:inline-flex;align-items:center;gap:6px}

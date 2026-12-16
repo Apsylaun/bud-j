@@ -689,7 +689,7 @@ export default function Operations() {
                       </span>
                       <Editable className="c-acct muted" style={cell('account')} type="select" options={accountEdit} value={t.account_id}
                         onSave={(nv) => patchTx(t, { account_id: nv })}
-                        display={accById[t.account_id] ? <span className="c-acct" title={accById[t.account_id].name}><span className={'scopepill ' + (accById[t.account_id].shared ? 'commun' : 'perso')}>{accById[t.account_id].shared ? 'Commun' : 'Perso'}</span><BankIcon bank={accById[t.account_id].bank} size={20} /></span> : ''} />
+                        display={accById[t.account_id] ? <span className="c-acct" title={accById[t.account_id].name}><BankIcon bank={accById[t.account_id].bank} size={20} /><span className={'scopepill ' + (accById[t.account_id].shared ? 'commun' : 'perso')}>{accById[t.account_id].shared ? 'Commun' : 'Perso'}</span></span> : ''} />
                       <span className="c-cat" style={cell('category')}><TagSelect value={t.category || ''} onChange={(c) => setCategory(t, c)} options={catOpts} />{potIcon(t)}</span>
                       <Editable className={'c-amt amt' + (t.amount > 0 ? ' pos' : '')} style={cell('amount')} type="number" value={String(t.amount)}
                         title="Double-clic pour modifier (négatif = dépense)"

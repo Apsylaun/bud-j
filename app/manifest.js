@@ -4,7 +4,7 @@ export default function manifest() {
     short_name: 'Bud-J',
     start_url: '/',
     display: 'standalone',
-    background_color: '#FFF7EB',
+    background_color: '#FFFBF5',
     theme_color: '#37352F',
     icons: [
       { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
