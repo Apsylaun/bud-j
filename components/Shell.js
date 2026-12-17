@@ -164,6 +164,8 @@ export default function Shell({ children }) {
             <span className="navlbl">{short ? <><span className="lg">{label}</span><span className="sm">{short}</span></> : label}</span>
           </Link>
         ))}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className="mascot desk" src="/budj.png" alt="Bud-J" width="96" height="96" />
         <button className="undo desk" onClick={doUndo} disabled={!undoLabel} title={undoLabel ? `Annuler : ${undoLabel} (Ctrl+Z)` : 'Rien à annuler'}>
           <UndoIcon /> <span>Annuler</span>
         </button>
