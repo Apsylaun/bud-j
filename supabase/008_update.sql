@@ -228,5 +228,37 @@ create policy rules_all on public.rules for all to authenticated using (true) wi
 -- Numéro de compte lu dans les fichiers bancaires : détecte un import dans le mauvais compte.
 alter table public.accounts add column if not exists import_ref text;
 
+-- ===== v12 : fiche et analyse du patrimoine =====
+-- Données Yahoo (résumé du fonds) mises en cache à chaque « Actualiser les cours » : aucun appel à l'ouverture des écrans.
+create table if not exists public.asset_info (
+  asset_id uuid primary key references public.assets(id) on delete cascade,
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  fetched_at timestamptz not null default now(),
+  info jsonb not null
+);
+alter table public.asset_info enable row level security;
+revoke all on public.asset_info from anon;
+grant select, insert, update, delete on public.asset_info to authenticated;
+drop policy if exists asset_info_own on public.asset_info;
+create policy asset_info_own on public.asset_info for all to authenticated
+  using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+-- Exposition géographique saisie par actif : { "États-Unis": 70, "Europe hors France": 15, ... } (en %).
+alter table public.assets add column if not exists geo jsonb;
+
+-- Allocation cible par classe d'actifs (en %), propre à chaque utilisateur.
+create table if not exists public.allocation_targets (
+  owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  class text not null,
+  pct numeric(5,2) not null check (pct >= 0 and pct <= 100),
+  primary key (owner_id, class)
+);
+alter table public.allocation_targets enable row level security;
+revoke all on public.allocation_targets from anon;
+grant select, insert, update, delete on public.allocation_targets to authenticated;
+drop policy if exists allocation_targets_own on public.allocation_targets;
+create policy allocation_targets_own on public.allocation_targets for all to authenticated
+  using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
 -- Recharge le cache du schéma de l'API.
 notify pgrst, 'reload schema';

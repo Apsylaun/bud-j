@@ -27,26 +27,29 @@ async function fetchInfo(asset, summary) {
 // Série d'un actif : cours de marché (Yahoo, 1 an) si disponible, sinon valeurs enregistrées dans l'app.
 const ownSeries = (list) => (list || []).map((p) => ({ date: p.date, v: p.value }));
 
-export default function AssetDetail({ asset, assets, g, onClose }) {
+export default function AssetDetail({ asset, assets, g, info = {}, onClose }) {
   const own = g[asset.id] || [];
   const last = own.length ? own[own.length - 1] : null;
-  const [info, setInfo] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const stored = info[asset.id] || null; // résumé enregistré lors de la dernière actualisation des cours
+  const [hist, setHist] = useState(null);   // historique de marché, chargé seulement sur demande
+  const [loading, setLoading] = useState(false);
+  const [histErr, setHistErr] = useState('');
   const [range, setRange] = useState('1A');
   const [others, setOthers] = useState([]);
   const [extra, setExtra] = useState({}); // id → série de marché des autres lignes
   const [hover, setHover] = useState(null);
 
-  useEffect(() => {
-    let off = false;
-    if (!asset.ticker && !asset.isin) { setLoading(false); return undefined; }
-    fetchInfo(asset, true).then((j) => { if (!off) setInfo(j); }).catch(() => {}).finally(() => { if (!off) setLoading(false); });
-    return () => { off = true; };
-  }, [asset.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Historique de marché (Yahoo) : uniquement à la demande, pour ne faire d'appels que quand on le souhaite.
+  async function loadHistory() {
+    setLoading(true); setHistErr('');
+    try { const j = await fetchInfo(asset, false); setHist(j.history || []); if (!(j.history || []).length) setHistErr('Aucun historique renvoyé pour ce placement.'); }
+    catch (e) { setHistErr('Historique indisponible pour le moment.'); } finally { setLoading(false); }
+  }
 
   // Lignes à superposer : cours de marché si l'actif a un ISIN / ticker, sinon ses valeurs enregistrées.
   useEffect(() => {
     let off = false;
+    if (!hist) return undefined; // pas d'appel réseau tant que l'historique de marché n'a pas été demandé
     for (const id of others) {
       const a = assets.find((x) => x.id === id);
       if (!a || extra[id] !== undefined) continue;
@@ -54,9 +57,9 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
       else setExtra((e) => ({ ...e, [id]: null }));
     }
     return () => { off = true; };
-  }, [others]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [others, hist]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const market = info && info.history && info.history.length ? info.history.map((h) => ({ date: h.date, v: h.close })) : null;
+  const market = hist && hist.length ? hist.map((h) => ({ date: h.date, v: h.close })) : null;
   const mainSeries = market || ownSeries(own);
   const normalized = others.length > 0;
 
@@ -96,7 +99,7 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
   // Valeur à l'unité : dernier cours de marché, sinon valeur ÷ quantité. PRU : montant investi ÷ quantité.
   const unit = market ? market[market.length - 1].v : (qty > 0 && last ? last.value / qty : null);
   const pru = qty > 0 && Number(asset.invested) > 0 ? Number(asset.invested) / qty : null;
-  const sum = info && info.summary;
+  const sum = stored;
   const choices = assets.filter((a) => a.id !== asset.id && (g[a.id] || a.ticker || a.isin));
 
   return (
@@ -104,7 +107,7 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
       <div className="assetdet">
         <p className="hint" style={{ margin: 0 }}>
           <BankIcon bank={asset.bank} size={16} /> {asset.bank || ''} {asset.envelope ? `· ${asset.envelope}` : ''}<br />
-          {asset.isin ? `ISIN ${asset.isin}` : 'ISIN non renseigné'} · {info && info.ticker ? `Ticker ${info.ticker}` : asset.ticker ? `Ticker ${asset.ticker}` : 'Ticker non renseigné'} · Devise {(sum && sum.currency) || 'EUR'}
+          {asset.isin ? `ISIN ${asset.isin}` : 'ISIN non renseigné'} · {asset.ticker ? `Ticker ${asset.ticker}` : stored && stored.ticker ? `Ticker ${stored.ticker}` : 'Ticker non renseigné'} · Devise {(sum && sum.currency) || 'EUR'}
         </p>
 
         <div className="bigval">{last ? eur(last.value, 2) : '–'}<small>{last ? ` au ${dateFr(last.date)}` : ''}</small></div>
@@ -134,8 +137,9 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
         </div>
         <p className="hint" style={{ margin: '4px 0' }}>
           {normalized ? 'Base 100 au début de la période commune.' : market ? 'Cours de marché (Yahoo Finance), en €.' : 'Valeurs enregistrées dans l’app.'}
-          {loading ? ' Chargement…' : ''}
+          {loading ? ' Chargement…' : ''} {histErr}
         </p>
+        {!market && (asset.ticker || asset.isin) && <button type="button" className="btn ghost sm" disabled={loading} onClick={loadHistory}>Charger l’historique de marché (1 an)</button>}
         {chart.data.length > 1 ? (
           <ResponsiveContainer width="100%" height={260}>
             <LineChart data={chart.data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
@@ -155,8 +159,7 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
         ) : <p className="muted">Pas assez de points sur cette période.</p>}
 
         <h3>Résumé du fonds</h3>
-        {loading && <p className="muted">Chargement…</p>}
-        {!loading && !sum && <p className="muted">Résumé indisponible (placement sans ISIN/ticker, produit non coté, ou source momentanément inaccessible).</p>}
+        {!sum && <p className="muted">Aucun résumé enregistré. Il est récupéré avec « Actualiser les cours » (Patrimoine) pour les placements cotés avec ISIN ou ticker.</p>}
         {sum && (
           <>
             <div className="kv">
@@ -167,19 +170,19 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
               {sum.totalAssets != null && <div><small>Encours</small><b>{eur(sum.totalAssets, 0)}</b></div>}
               {sum.low52 != null && sum.high52 != null && <div><small>Plus bas / haut 52 sem.</small><b>{num(sum.low52)} – {num(sum.high52)}</b></div>}
             </div>
-            {sum.holdings.length > 0 && <>
+            {sum.holdings && sum.holdings.length > 0 && <>
               <h3>Principales lignes</h3>
               {sum.holdings.slice(0, 10).map((h) => (
                 <div className="barrow" key={h.name}><span>{h.name}</span><span className="bar"><i style={{ width: `${Math.min(100, h.pct * 4)}%` }} /></span><b>{num(h.pct, 1)} %</b></div>
               ))}
             </>}
-            {sum.sectors.length > 0 && <>
+            {sum.sectors && sum.sectors.length > 0 && <>
               <h3>Répartition par secteur</h3>
               {sum.sectors.map((s) => (
                 <div className="barrow" key={s.label}><span>{s.label}</span><span className="bar"><i style={{ width: `${Math.min(100, s.pct * 2)}%` }} /></span><b>{num(s.pct, 1)} %</b></div>
               ))}
             </>}
-            <p className="hint">Répartition géographique : non fournie par la source. Données Yahoo Finance, indicatives.</p>
+            <p className="hint">Données Yahoo Finance, indicatives{sum.fetched_at ? ` · mises à jour le ${dateFr(sum.fetched_at.slice(0, 10))}` : ''}. La répartition géographique se saisit dans « Modifier l’actif » (voir l’onglet Analyse).</p>
           </>
         )}
       </div>

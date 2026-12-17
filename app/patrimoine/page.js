@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getSupabase } from '../../lib/supabase.js';
 import { loadAccounts, loadBalances, updateRow } from '../../lib/data.js';
 import {
-  TYPES, CLASSES, TYPE_CLASS, RANGES, KINDS, loadAssets, loadValues, groupValues, latest, wealthSeries,
+  TYPES, CLASSES, TYPE_CLASS, RANGES, KINDS, loadAssetInfo, loadAssets, loadValues, groupValues, latest, wealthSeries,
   breakdown, gainOf, portfolioGain, project, r2, fmtPct, guessType, enrichAssets, valueAt, monthAgoDate, envColor,
 } from '../../lib/wealth.js';
 import { KIND_PLURAL, guessEnvelope } from '../../lib/accounts.js';
@@ -23,8 +23,10 @@ import { Donut, WealthChart, TrendLines } from '../../components/Charts.js';
 import { confirmAsk } from '../../lib/confirm.js';
 import BankIcon from '../../components/BankIcon.js';
 import AssetDetail from '../../components/AssetDetail.js';
+import AnalyseTab from '../../components/AnalyseTab.js';
+import { ZONES, PRESETS, suggestPreset, cleanGeo } from '../../lib/geo.js';
 
-const TABS = [['vue', 'Patrimoine'], ['maj', 'Mise à jour'], ['simu', 'Simulateur']];
+const TABS = [['vue', 'Patrimoine'], ['analyse', 'Analyse'], ['maj', 'Mise à jour'], ['simu', 'Simulateur']];
 const num = (s) => Number(String(s).replace(',', '.')) || 0;
 const today = () => new Date().toISOString().slice(0, 10);
 const initials = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
@@ -38,7 +40,8 @@ export default function Patrimoine() {
   const reload = useCallback(async () => {
     try {
       const [assets, values, accounts, balances] = await Promise.all([loadAssets(), loadValues(), loadAccounts(), loadBalances()]);
-      setD({ assets: enrichAssets(assets, accounts), values, accounts, balances }); setErr('');
+      const info = await loadAssetInfo().catch(() => ({})); // table facultative (v12)
+      setD({ assets: enrichAssets(assets, accounts), values, accounts, balances, info }); setErr('');
     } catch (e) {
       setErr(/relation|does not exist/i.test(e.message || '') && /assets|asset_values/.test(e.message || '') ? 'Tables absentes : exécute supabase/003_placements.sql dans Supabase.' : friendly(e));
     }
@@ -57,6 +60,7 @@ export default function Patrimoine() {
       <Seg value={tab} onChange={setTab} options={TABS} />
       <div style={{ marginTop: 16 }}>
         {tab === 'vue' && <VueTab d={d} g={g} lat={lat} reload={reload} />}
+        {tab === 'analyse' && <AnalyseTab d={d} lat={lat} />}
         {tab === 'maj' && <MajTab d={d} lat={lat} reload={reload} />}
         {tab === 'simu' && <SimuTab d={d} lat={lat} />}
       </div>
@@ -80,11 +84,11 @@ function VueTab({ d, g, lat, reload }) {
     setRefreshing(true); setMsg('');
     try {
       const { data } = await getSupabase().auth.getSession();
-      const res = await fetch('/api/prices/refresh', { method: 'POST', headers: { Authorization: `Bearer ${data.session ? data.session.access_token : ''}` } });
+      const res = await fetch('/api/prices/refresh?info=1', { method: 'POST', headers: { Authorization: `Bearer ${data.session ? data.session.access_token : ''}` } });
       if (!res.ok) throw new Error(`Erreur ${res.status}`);
       const j = await res.json();
       const extra = [...(j.skipped || []), ...(j.errors || [])];
-      setMsg(`${j.updated} cours mis à jour.${extra.length ? ` ${extra.slice(0, 3).join(' · ')}${extra.length > 3 ? ` … (+${extra.length - 3})` : ''}` : ''}`);
+      setMsg(`${j.updated} cours mis à jour${j.infos ? `, ${j.infos} résumé${j.infos > 1 ? 's' : ''} de fonds` : ''}.${extra.length ? ` ${extra.slice(0, 3).join(' · ')}${extra.length > 3 ? ` … (+${extra.length - 3})` : ''}` : ''}`);
       reload();
     } catch (e) { setMsg(friendly(e)); } finally { setRefreshing(false); }
   }
@@ -321,7 +325,7 @@ function VueTab({ d, g, lat, reload }) {
 function Modals({ modal, d, g, lat, close, done }) {
   const perso = d.accounts.filter((a) => !a.shared);
   if (modal.type === 'asset') return <AssetModal asset={modal.asset} accounts={perso} latest={modal.asset ? lat[modal.asset.id] : null} onClose={close} onSaved={done} />;
-  if (modal.type === 'detail') return <AssetDetail asset={modal.asset} assets={d.assets} g={g} onClose={close} />;
+  if (modal.type === 'detail') return <AssetDetail asset={modal.asset} assets={d.assets} g={g} info={d.info || {}} onClose={close} />;
   if (modal.type === 'hist') return <HistoryModal asset={modal.asset} g={g} onClose={close} onChange={() => done()} />;
   return <ImportModal accounts={perso} assets={d.assets} lat={lat} onClose={close} onDone={done} />;
 }
@@ -334,7 +338,11 @@ function AssetModal({ asset, accounts, latest, onClose, onSaved }) {
     isin: a.isin || '', ticker: a.ticker || '',
     qty: a.quantity != null ? String(a.quantity) : '', pru: '', invested: a.invested != null ? String(a.invested) : '',
     value: asset && latest ? String(latest.value) : '', date: today(),
+    geo: Object.fromEntries(ZONES.map((z) => [z, a.geo && a.geo[z] != null ? String(a.geo[z]) : ''])),
   });
+  const geoSum = ZONES.reduce((s, z) => s + (Number(String(f.geo[z]).replace(',', '.')) || 0), 0);
+  const suggested = suggestPreset({ name: f.name, isin: f.isin, ticker: f.ticker });
+  const applyPreset = (p) => set({ geo: Object.fromEntries(ZONES.map((z) => [z, p.geo[z] != null ? String(p.geo[z]) : ''])) });
   const value0 = asset && latest ? String(latest.value) : '';
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -353,6 +361,7 @@ function AssetModal({ asset, accounts, latest, onClose, onSaved }) {
         holder: acc ? acc.envelope : (asset ? asset.holder : null),
         account_kind: acc ? acc.account_kind : (asset ? asset.account_kind : 'Investissement'),
         isin: f.isin.trim() || null, ticker: f.ticker.trim() || null, quantity: f.qty !== '' ? num(f.qty) : null, invested,
+        geo: cleanGeo(Object.fromEntries(ZONES.map((z) => [z, Number(String(f.geo[z]).replace(',', '.')) || 0]))),
       };
       if (asset) {
         const before = snapshotOf(asset, row);
@@ -430,6 +439,28 @@ function AssetModal({ asset, accounts, latest, onClose, onSaved }) {
           <div className="form" style={{ marginTop: 8 }}>
             <label className="fld"><span><Term k="isin">ISIN</Term></span><input type="text" value={f.isin} onChange={(e) => set({ isin: e.target.value })} /></label>
             <label className="fld"><span>Ticker</span><input type="text" value={f.ticker} onChange={(e) => set({ ticker: e.target.value })} /></label>
+          </div>
+        </details>
+        <details>
+          <summary>Exposition géographique{geoSum > 0 ? ` (${Math.round(geoSum * 10) / 10} %)` : ''}</summary>
+          <div style={{ marginTop: 8 }}>
+            <div className="form">
+              <label className="fld"><span>Préréglage (approximatif)</span>
+                <select value="" onChange={(e) => { const p = PRESETS.find((x) => x.id === e.target.value); if (p) applyPreset(p); }}>
+                  <option value="">{suggested ? `Suggestion : ${suggested.label}` : 'Choisir un préréglage…'}</option>
+                  {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                </select>
+              </label>
+              {suggested && <button type="button" className="btn ghost sm" onClick={() => applyPreset(suggested)}>Appliquer la suggestion</button>}
+            </div>
+            <div className="form" style={{ marginTop: 8 }}>
+              {ZONES.map((z) => (
+                <label className="fld" key={z}><span>{z} (%)</span>
+                  <input type="text" inputMode="decimal" value={f.geo[z]} onChange={(e) => set({ geo: { ...f.geo, [z]: e.target.value } })} />
+                </label>
+              ))}
+            </div>
+            <p className={'hint' + (geoSum > 0 && Math.abs(geoSum - 100) > 0.6 ? ' neg' : '')}>Total : {Math.round(geoSum * 10) / 10} % {geoSum > 0 && Math.abs(geoSum - 100) > 0.6 ? '— devrait faire 100 %' : ''}</p>
           </div>
         </details>
         {err && <p className="err">{err}</p>}

@@ -540,3 +540,13 @@ hr.chksep{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
 /* ===== v12.1 ===== */
 .assetdet .bigval{font-size:30px;font-weight:700;margin:6px 0 8px}
 .assetdet .bigval small{font-size:13px;font-weight:400;color:var(--muted)}
+
+/* ===== v12.2 : onglet Analyse ===== */
+.anal h2{margin:22px 0 8px}
+.anal h3{margin:6px 0;font-size:14px}
+.anal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.alloc{display:grid;grid-template-columns:minmax(90px,1fr) minmax(120px,1.4fr) 90px minmax(110px,1fr);gap:8px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--line)}
+.alloc:last-of-type{border-bottom:0}
+.fld.mini input{width:80px}
+.alerts{margin:0;padding-left:18px;display:grid;gap:4px}
+@media(max-width:640px){.alloc{grid-template-columns:1fr 1fr}}

@@ -15,5 +15,6 @@ export async function POST(request) {
   if (u.error || !u.data.user) return new Response('Unauthorized', { status: 401 });
   const { data, error } = await sb.from('assets').select('id,owner_id,name,isin,ticker,quantity').gt('quantity', 0);
   if (error) return Response.json({ error: error.message }, { status: 500 });
-  return Response.json(await refreshPrices(sb, data));
+  const withInfo = new URL(request.url).searchParams.get('info') === '1';
+  return Response.json(await refreshPrices(sb, data, fetch, { withInfo }));
 }
