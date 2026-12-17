@@ -7,6 +7,8 @@ import { eur, dateFr } from '../lib/format.js';
 import { colorOf } from '../lib/categories.js';
 import { stripCard } from '../lib/parsers.js';
 
+const cut = (s, n = 30) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
 // Dépenses d'une catégorie (ou de toutes les catégories d'un groupe) sur la période filtrée.
 export default function CategoryDetail({ title, isGroup, cats, rows, txById, accById, periodLabel, onClose }) {
   const items = useMemo(() => rows
@@ -33,8 +35,8 @@ export default function CategoryDetail({ title, isGroup, cats, rows, txById, acc
                 const a = t ? accById[t.account_id] : null;
                 return (
                   <tr key={r.id}>
-                    <td>{dateFr(r.date)}</td>
-                    <td>{t ? stripCard(t.label) : '—'}{isGroup && subs.length > 1 ? <> <Tag name={r.category} color={colorOf(r.category)} /></> : null}</td>
+                    <td style={{ textAlign: 'left', whiteSpace: 'nowrap' }}>{dateFr(r.date)}</td>
+                    <td style={{ textAlign: 'left' }} title={t ? stripCard(t.label) : ''}>{t ? cut(stripCard(t.label)) : '—'}{isGroup && subs.length > 1 ? <> <Tag name={r.category} color={colorOf(r.category)} /></> : null}</td>
                     <td>{a ? <BankIcon bank={a.bank} size={16} /> : null}</td>
                     <td className={r.value < 0 ? 'pos' : ''}><b>{eur(r.value, 2)}</b></td>
                   </tr>

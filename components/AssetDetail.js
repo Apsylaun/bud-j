@@ -35,6 +35,7 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
   const [range, setRange] = useState('1A');
   const [others, setOthers] = useState([]);
   const [extra, setExtra] = useState({}); // id → série de marché des autres lignes
+  const [hover, setHover] = useState(null);
 
   useEffect(() => {
     let off = false;
@@ -91,6 +92,10 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
     return ref && ref.v > 0 ? ((lastP.v - ref.v) / ref.v) * 100 : null;
   };
   const gain = last ? gainOf(asset, last.value) : null;
+  const qty = Number(asset.quantity) || 0;
+  // Valeur à l'unité : dernier cours de marché, sinon valeur ÷ quantité. PRU : montant investi ÷ quantité.
+  const unit = market ? market[market.length - 1].v : (qty > 0 && last ? last.value / qty : null);
+  const pru = qty > 0 && Number(asset.invested) > 0 ? Number(asset.invested) / qty : null;
   const sum = info && info.summary;
   const choices = assets.filter((a) => a.id !== asset.id && (g[a.id] || a.ticker || a.isin));
 
@@ -102,10 +107,16 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
           {asset.isin ? `ISIN ${asset.isin}` : 'ISIN non renseigné'} · {info && info.ticker ? `Ticker ${info.ticker}` : asset.ticker ? `Ticker ${asset.ticker}` : 'Ticker non renseigné'} · Devise {(sum && sum.currency) || 'EUR'}
         </p>
 
+        <div className="bigval">{last ? eur(last.value, 2) : '–'}<small>{last ? ` au ${dateFr(last.date)}` : ''}</small></div>
+
+        <div className="kv">
+          {qty > 0 && <div><small>Quantité</small><b>{num(qty, 4)}</b></div>}
+          {gain && <div><small>+/- value</small><b className={gain.abs < 0 ? 'neg' : 'pos'}>{eur(gain.abs, 2)} ({fmtPct(gain.pct)})</b></div>}
+          {unit != null && <div><small>Valeur à l’unité</small><b>{eur(unit, 2)}</b></div>}
+          {pru != null && <div><small>PRU</small><b>{eur(pru, 2)}</b></div>}
+        </div>
+
         <div className="kv" style={{ marginTop: 8 }}>
-          <div><small>Valeur{last ? ` au ${dateFr(last.date)}` : ''}</small><b>{last ? eur(last.value, 2) : '–'}</b></div>
-          {asset.quantity ? <div><small>Quantité</small><b>{num(asset.quantity, 4)}</b></div> : null}
-          {gain ? <div><small>+/- value</small><b className={gain.abs < 0 ? 'neg' : 'pos'}>{eur(gain.abs, 2)} ({fmtPct(gain.pct)})</b></div> : null}
           {[['1 jour', 1], ['1 mois', 31], ['1 an', 366]].map(([l, d]) => {
             const v = variation(d);
             return <div key={l}><small>Variation {l}</small><b className={v != null && v < 0 ? 'neg' : v != null ? 'pos' : ''}>{v == null ? '–' : fmtPct(v)}</b></div>;
@@ -132,8 +143,13 @@ export default function AssetDetail({ asset, assets, g, onClose }) {
               <XAxis dataKey="date" tickFormatter={(d) => dateFr(d).slice(0, 5)} tick={{ fontSize: 12, fill: 'var(--muted)' }} minTickGap={24} />
               <YAxis width={52} domain={['auto', 'auto']} tick={{ fontSize: 12, fill: 'var(--muted)' }} tickFormatter={(v) => num(v, normalized ? 0 : 0)} />
               <Tooltip labelFormatter={(d) => dateFr(d)} formatter={(v) => (normalized ? num(v, 1) : eur(v, 2))} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 8, color: 'var(--ink)' }} />
-              {chart.lines.length > 1 && <Legend />}
-              {chart.lines.map((l, i) => <Line key={l.key} type="monotone" dataKey={l.key} name={l.label} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />)}
+              {chart.lines.length > 1 && <Legend onMouseEnter={(o) => setHover(o.dataKey)} onMouseLeave={() => setHover(null)} />}
+              {chart.lines.map((l, i) => (
+                <Line key={l.key} type="monotone" dataKey={l.key} name={l.label} stroke={COLORS[i % COLORS.length]}
+                  strokeWidth={l.key === 'main' ? 2.5 : 2} strokeOpacity={l.key === 'main' || hover === l.key ? 1 : 0.4}
+                  dot={false} activeDot={{ r: 4 }} isAnimationActive={false} connectNulls
+                  onMouseEnter={() => setHover(l.key)} onMouseLeave={() => setHover(null)} />
+              ))}
             </LineChart>
           </ResponsiveContainer>
         ) : <p className="muted">Pas assez de points sur cette période.</p>}

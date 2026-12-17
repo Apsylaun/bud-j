@@ -536,3 +536,7 @@ hr.chksep{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
 .assetdet .barrow{display:grid;grid-template-columns:minmax(90px,1.2fr) 3fr auto;gap:8px;align-items:center;font-size:13px;margin:2px 0}
 .assetdet .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .assetdet .bar i{display:block;height:100%;background:var(--accent)}
+
+/* ===== v12.1 ===== */
+.assetdet .bigval{font-size:30px;font-weight:700;margin:6px 0 8px}
+.assetdet .bigval small{font-size:13px;font-weight:400;color:var(--muted)}
