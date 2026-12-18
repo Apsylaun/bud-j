@@ -68,6 +68,7 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
   const [threshold, setThreshold] = useState('30');
   const [repTab, setRepTab] = useState('class');
   const [detail, setDetail] = useState(null);   // fiche d'une ligne
+  const [grp, setGrp] = useState(null);       // { kind: class|env|bank, name } : lignes d'un élément de la répartition
   const [expo, setExpo] = useState(null);       // { kind, label } : lignes concernées par un secteur / une zone
 
   useEffect(() => {
@@ -130,7 +131,8 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
       <div className="seg" role="group" aria-label="Répartition" style={{ marginBottom: 8 }}>
         {[['class', 'Classe d’actifs'], ['env', 'Enveloppe'], ['bank', 'Banque']].map(([k, l]) => <button key={k} className={repTab === k ? 'on' : ''} onClick={() => setRepTab(k)}>{l}</button>)}
       </div>
-      <Donut data={repTab === 'class' ? byClass : repTab === 'env' ? byEnv : byBank} total={total} />
+      <Donut flat data={repTab === 'class' ? byClass : repTab === 'env' ? byEnv : byBank} total={total} onSelect={(name) => setGrp({ kind: repTab, name })} />
+      <p className="hint">Clique sur un élément de la légende pour voir les lignes concernées.</p>
 
       <h2>Liquidité et horizon</h2>
       <Bars items={hz} total={total} colorAt={hzColor} />
@@ -142,7 +144,7 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
           {(() => { const mx = Math.max(...perf.rows.map((x) => Math.abs(x.g.abs)), 1); return perf.rows.map((x) => (
             <button type="button" className="rowx" key={x.a.id} onClick={() => setDetail(x.a)}>
               <b>{x.a.name}</b>
-              <span className="bar"><i style={{ '--c': x.g.abs < 0 ? '#E8A0A0' : '#7FCBA5', width: `${(Math.abs(x.g.abs) / mx) * 100}%` }} /></span>
+              <span className="bar hatch"><i style={{ '--c': x.g.abs < 0 ? '#E8A0A0' : '#7FCBA5', width: `${(Math.abs(x.g.abs) / mx) * 100}%` }} /></span>
               <span className="sub"><span className={x.g.abs < 0 ? 'neg' : 'pos'}>{eur(x.g.abs, 0)} · {fmtPct(x.g.pct)}</span>{perf.totalGain > 0 && x.g.abs > 0 ? ` · ${pct1((x.g.abs / perf.totalGain) * 100)} du gain` : ''}</span>
             </button>
           )); })()}
@@ -195,6 +197,24 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
       <p className="hint">Saisie par actif (Modifier l’actif › Exposition géographique), avec préréglages approximatifs. Clique sur une zone pour voir les lignes concernées.</p>
       <Bars items={geo.items} total={total} onSelect={(label) => setExpo({ kind: 'geo', label })} />
 
+      {grp && (() => {
+        const keyOf = (a) => (grp.kind === 'class' ? a.asset_class : grp.kind === 'env' ? (a.envelope || a.holder || 'Sans enveloppe') : (a.bank || 'Sans banque'));
+        const list = assets.filter((a) => keyOf(a) === grp.name && lat[a.id] && lat[a.id].value > 0).sort((a, b) => lat[b.id].value - lat[a.id].value);
+        const sumV = list.reduce((s, a) => s + lat[a.id].value, 0);
+        return (
+          <Modal title={grp.name} onClose={() => setGrp(null)}>
+            <div className="formgrid flat">
+              <p className="hint" style={{ margin: 0 }}>{list.length} ligne{list.length > 1 ? 's' : ''} · <b>{eur(sumV, 0)}</b> ({pct1((sumV / total) * 100)} du patrimoine)</p>
+              {list.map((a) => (
+                <button type="button" className="rowx" key={a.id} onClick={() => { setGrp(null); setDetail(a); }}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{a.name}</b><b>{eur(lat[a.id].value, 0)}</b></span>
+                  <span className="sub">{pct1((lat[a.id].value / total) * 100)} du patrimoine · {a.bank || ''}{a.envelope ? ` · ${a.envelope}` : ''}</span>
+                </button>
+              ))}
+            </div>
+          </Modal>
+        );
+      })()}
       {expo && (() => {
         const src = expo.kind === 'sector' ? sectors : geo;
         const list = (src.who.get(expo.label) || []).slice().sort((a, b) => b.amount - a.amount);

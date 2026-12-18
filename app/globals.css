@@ -580,3 +580,7 @@ hr.chksep{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
 
 .rankrow.clickable{cursor:pointer;border-radius:6px}
 .rankrow.clickable:hover{background:var(--hover)}
+
+/* ===== v13.1 : barre hachurée (Analyse › performance) ===== */
+.rowx .bar.hatch{height:10px;position:relative;border-radius:0;overflow:visible;background:repeating-linear-gradient(90deg,var(--line) 0 2px,transparent 2px 4px)}
+.rowx .bar.hatch i{position:absolute;inset:0 auto 0 0;height:auto;background:repeating-linear-gradient(90deg,var(--c) 0 2px,transparent 2px 4px)}

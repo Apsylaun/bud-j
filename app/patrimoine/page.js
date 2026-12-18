@@ -20,6 +20,7 @@ import Term from '../../components/Term.js';
 import VarTag from '../../components/VarTag.js';
 import { Tag } from '../../components/Tag.js';
 import { Donut, WealthChart, TrendLines } from '../../components/Charts.js';
+import { exportAssetsCsv } from '../../lib/export.js';
 import { confirmAsk } from '../../lib/confirm.js';
 import BankIcon from '../../components/BankIcon.js';
 import AssetDetail from '../../components/AssetDetail.js';
@@ -94,6 +95,7 @@ function VueTab({ d, g, lat, reload }) {
   }
   const { assets } = d;
   const ago = monthAgoDate(today());
+  const exportView = (list, label) => { const n = exportAssetsCsv(list, lat, label); setMsg(`${n} ligne${n > 1 ? 's' : ''} exportée${n > 1 ? 's' : ''} en CSV.`); };
 
   const total = r2(assets.reduce((s, a) => s + (lat[a.id] ? lat[a.id].value : 0), 0));
   const series = useMemo(() => wealthSeries(assets, g, range), [assets, g, range]);
@@ -257,6 +259,10 @@ function VueTab({ d, g, lat, reload }) {
               <button className="btn" onClick={() => setModal({ type: 'asset', asset: null })}>+ Ajouter</button>
               <button className="btn ghost" onClick={() => setModal({ type: 'import' })}>Importer</button>
               <button className="btn ghost" disabled={refreshing} onClick={refreshPrices}>{refreshing ? 'Actualisation…' : 'Actualiser les cours'}</button>
+              <FilterMenu className="rowmenu" align="right" label="Exporter CSV">
+                <button className="btn ghost sm" onClick={() => exportView(shown, 'patrimoine-vue')}>Vue affichée ({shown.length})</button>
+                <button className="btn ghost sm" onClick={() => exportView(rows, 'patrimoine')}>Tous les actifs ({rows.length})</button>
+              </FilterMenu>
             </span>
           </div>
           <div className="toolbar">
