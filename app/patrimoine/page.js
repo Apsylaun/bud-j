@@ -19,13 +19,15 @@ import Picto from '../../components/Picto.js';
 import Term from '../../components/Term.js';
 import VarTag from '../../components/VarTag.js';
 import { Tag } from '../../components/Tag.js';
-import { Donut, WealthChart, TrendLines } from '../../components/Charts.js';
+import { AssetPie, WealthChart, TrendLines } from '../../components/Charts.js';
 import { exportAssetsCsv } from '../../lib/export.js';
 import { confirmAsk } from '../../lib/confirm.js';
 import BankIcon from '../../components/BankIcon.js';
 import AssetDetail from '../../components/AssetDetail.js';
 import AnalyseTab from '../../components/AnalyseTab.js';
-import { ZONES, PRESETS, suggestPreset, cleanGeo } from '../../lib/geo.js';
+import { ZONES, PRESETS, CONF_LABEL, suggestPreset, cleanGeo } from '../../lib/geo.js';
+
+const DownloadIcon = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M4 20h16" /></svg>;
 
 const TABS = [['vue', 'Patrimoine'], ['analyse', 'Analyse'], ['maj', 'Mise à jour'], ['simu', 'Simulateur']];
 const num = (s) => Number(String(s).replace(',', '.')) || 0;
@@ -247,7 +249,7 @@ function VueTab({ d, g, lat, reload }) {
               <option value="type">Par type d’actif</option>
             </select>
           </div>
-          <Donut data={slices} total={total} />
+          <AssetPie data={slices} total={total} />
         </div>
       </div>
 
@@ -259,7 +261,7 @@ function VueTab({ d, g, lat, reload }) {
               <button className="btn" onClick={() => setModal({ type: 'asset', asset: null })}>+ Ajouter</button>
               <button className="btn ghost" onClick={() => setModal({ type: 'import' })}>Importer</button>
               <button className="btn ghost" disabled={refreshing} onClick={refreshPrices}>{refreshing ? 'Actualisation…' : 'Actualiser les cours'}</button>
-              <FilterMenu className="rowmenu" align="right" label="Exporter CSV">
+              <FilterMenu className="rowmenu" align="right" label={<span title="Exporter en CSV" aria-label="Exporter en CSV" style={{ display: 'inline-flex' }}><DownloadIcon /></span>}>
                 <button className="btn ghost sm" onClick={() => exportView(shown, 'patrimoine-vue')}>Vue affichée ({shown.length})</button>
                 <button className="btn ghost sm" onClick={() => exportView(rows, 'patrimoine')}>Tous les actifs ({rows.length})</button>
               </FilterMenu>
@@ -452,11 +454,12 @@ function AssetModal({ asset, accounts, latest, onClose, onSaved }) {
               <label className="fld"><span>Préréglage (approximatif)</span>
                 <select value="" onChange={(e) => { const p = PRESETS.find((x) => x.id === e.target.value); if (p) applyPreset(p); }}>
                   <option value="">{suggested ? `Suggestion : ${suggested.label}` : 'Choisir un préréglage…'}</option>
-                  {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}{p.conf === 'estime' ? ' (à vérifier)' : ''}</option>)}
                 </select>
               </label>
               {suggested && <button type="button" className="btn ghost sm" onClick={() => applyPreset(suggested)}>Appliquer la suggestion</button>}
             </div>
+            {suggested && <p className="hint">{CONF_LABEL[suggested.conf]}.{suggested.note ? ` ${suggested.note}` : ''}</p>}
             <div className="form" style={{ marginTop: 8 }}>
               {ZONES.map((z) => (
                 <label className="fld" key={z}><span>{z} (%)</span>

@@ -584,3 +584,11 @@ hr.chksep{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
 /* ===== v13.1 : barre hachurée (Analyse › performance) ===== */
 .rowx .bar.hatch{height:10px;position:relative;border-radius:0;overflow:visible;background:repeating-linear-gradient(90deg,var(--line) 0 2px,transparent 2px 4px)}
 .rowx .bar.hatch i{position:absolute;inset:0 auto 0 0;height:auto;background:repeating-linear-gradient(90deg,var(--c) 0 2px,transparent 2px 4px)}
+
+/* ===== v13.2 : camembert plein ===== */
+.assetpie .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:2px 16px;list-style:none;padding:0;margin:6px 0 0}
+.assetpie .legend li{display:flex;align-items:center;gap:8px;padding:3px 6px;border-radius:6px;font-size:13px}
+.assetpie .legend li .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assetpie .legend li i{width:10px;height:10px;border-radius:50%;flex:none}
+.assetpie .legend li.clickable{cursor:pointer}
+.assetpie .legend li.clickable:hover{background:var(--hover)}

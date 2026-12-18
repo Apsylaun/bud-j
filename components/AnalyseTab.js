@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { Donut } from './Charts.js';
+import { AssetPie } from './Charts.js';
 import Modal from './Modal.js';
 import AssetDetail from './AssetDetail.js';
 import { getSupabase } from '../lib/supabase.js';
@@ -131,7 +131,7 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
       <div className="seg" role="group" aria-label="Répartition" style={{ marginBottom: 8 }}>
         {[['class', 'Classe d’actifs'], ['env', 'Enveloppe'], ['bank', 'Banque']].map(([k, l]) => <button key={k} className={repTab === k ? 'on' : ''} onClick={() => setRepTab(k)}>{l}</button>)}
       </div>
-      <Donut flat data={repTab === 'class' ? byClass : repTab === 'env' ? byEnv : byBank} total={total} onSelect={(name) => setGrp({ kind: repTab, name })} />
+      <AssetPie height={380} data={repTab === 'class' ? byClass : repTab === 'env' ? byEnv : byBank} total={total} onSelect={(name) => setGrp({ kind: repTab, name })} />
       <p className="hint">Clique sur un élément de la légende pour voir les lignes concernées.</p>
 
       <h2>Liquidité et horizon</h2>
