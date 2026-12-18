@@ -60,7 +60,7 @@ export default function Patrimoine() {
       <Seg value={tab} onChange={setTab} options={TABS} />
       <div style={{ marginTop: 16 }}>
         {tab === 'vue' && <VueTab d={d} g={g} lat={lat} reload={reload} />}
-        {tab === 'analyse' && <AnalyseTab d={d} lat={lat} />}
+        {tab === 'analyse' && <AnalyseTab d={d} g={g} lat={lat} reload={reload} />}
         {tab === 'maj' && <MajTab d={d} lat={lat} reload={reload} />}
         {tab === 'simu' && <SimuTab d={d} lat={lat} />}
       </div>
@@ -191,7 +191,6 @@ function VueTab({ d, g, lat, reload }) {
       <span className="a-var">{r.var1 ? <VarTag pct={r.var1.pct} /> : <span className="muted">–</span>}</span>
       <span className="a-menu" onClick={(e) => e.stopPropagation()}>
         <FilterMenu className="rowmenu" align="right" label="⋯">
-          <button className="btn ghost sm" onClick={() => setModal({ type: 'hist', asset: r.a })}>Historique</button>
           <button className="btn ghost sm" onClick={() => setModal({ type: 'asset', asset: r.a })}>Modifier</button>
           <button className="btn danger sm" onClick={() => delAsset(r.a)}>Suppr.</button>
         </FilterMenu>
@@ -208,7 +207,7 @@ function VueTab({ d, g, lat, reload }) {
           <button className="btn" onClick={() => setModal({ type: 'asset', asset: null })}>+ Ajouter un actif</button>
           <button className="btn ghost" onClick={() => setModal({ type: 'import' })}>Importer un portefeuille</button>
         </div>
-        {modal && <Modals modal={modal} d={d} g={g} lat={lat} close={() => setModal(null)} done={(m) => { setModal(null); if (typeof m === 'string') setMsg(m); reload(); }} />}
+        {modal && <Modals modal={modal} d={d} g={g} lat={lat} close={() => setModal(null)} reload={reload} done={(m) => { setModal(null); if (typeof m === 'string') setMsg(m); reload(); }} />}
       </>
     );
   }
@@ -317,16 +316,15 @@ function VueTab({ d, g, lat, reload }) {
         <Term k="plusvalue">+/- value</Term> = valeur − montant investi (renseigné à l’ajout de l’actif). Entre deux relevés, la dernière valeur connue est reportée.
       </p>
 
-      {modal && <Modals modal={modal} d={d} g={g} lat={lat} close={() => setModal(null)} done={(m) => { setModal(null); if (typeof m === 'string') setMsg(m); reload(); }} />}
+      {modal && <Modals modal={modal} d={d} g={g} lat={lat} close={() => setModal(null)} reload={reload} done={(m) => { setModal(null); if (typeof m === 'string') setMsg(m); reload(); }} />}
     </>
   );
 }
 
-function Modals({ modal, d, g, lat, close, done }) {
+function Modals({ modal, d, g, lat, close, done, reload }) {
   const perso = d.accounts.filter((a) => !a.shared);
   if (modal.type === 'asset') return <AssetModal asset={modal.asset} accounts={perso} latest={modal.asset ? lat[modal.asset.id] : null} onClose={close} onSaved={done} />;
-  if (modal.type === 'detail') return <AssetDetail asset={modal.asset} assets={d.assets} g={g} info={d.info || {}} onClose={close} />;
-  if (modal.type === 'hist') return <HistoryModal asset={modal.asset} g={g} onClose={close} onChange={() => done()} />;
+  if (modal.type === 'detail') return <AssetDetail asset={modal.asset} assets={d.assets} g={g} info={d.info || {}} onClose={close} onChange={reload} />;
   return <ImportModal accounts={perso} assets={d.assets} lat={lat} onClose={close} onDone={done} />;
 }
 
@@ -469,35 +467,6 @@ function AssetModal({ asset, accounts, latest, onClose, onSaved }) {
           <button type="button" className="btn ghost" onClick={onClose}>Annuler</button>
         </div>
       </form>
-    </Modal>
-  );
-}
-
-function HistoryModal({ asset, g, onClose, onChange }) {
-  const [msg, setMsg] = useState('');
-  const hist = [...(g[asset.id] || [])].reverse();
-  async function delValue(v) {
-    const { error } = await getSupabase().from('asset_values').delete().eq('id', v.id);
-    if (error) return setMsg(friendly(error));
-    pushUndo('Suppression de relevé', async () => {
-      const r = await getSupabase().from('asset_values').insert({ id: v.id, asset_id: asset.id, date: v.date, value: v.value });
-      if (r.error) throw r.error;
-    });
-    onChange();
-  }
-  return (
-    <Modal title={`Historique · ${asset.name}`} onClose={onClose}>
-      {msg && <p className="err">{msg}</p>}
-      {hist.length === 0 && <p className="muted">Aucune valeur saisie.</p>}
-      {hist.map((h, i) => {
-        const prev = hist[i + 1];
-        return (
-          <div className="item" key={h.id}>
-            <span>{dateFr(h.date)} <span className="muted">{prev && prev.value ? fmtPct(((h.value - prev.value) / prev.value) * 100) : ''}</span></span>
-            <span className="form"><span className="amt">{eur(h.value, 2)}</span><button className="btn danger sm" onClick={() => delValue(h)}>Suppr.</button></span>
-          </div>
-        );
-      })}
     </Modal>
   );
 }

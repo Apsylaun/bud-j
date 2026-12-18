@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { Donut } from './Charts.js';
+import Modal from './Modal.js';
+import AssetDetail from './AssetDetail.js';
 import { getSupabase } from '../lib/supabase.js';
 import { friendly } from '../lib/errors.js';
 import { eur, dateFr } from '../lib/format.js';
@@ -16,13 +18,14 @@ const COND = /PEA|assurance/i;
 const horizon = (a) => (BLOCKED.test(envOf(a)) || a.asset_type === 'PER' ? 'Bloqué (retraite / épargne salariale)'
   : COND.test(envOf(a)) || a.asset_type === 'Assurance-vie' ? 'Disponible sous conditions (PEA, assurance-vie)' : 'Disponible');
 
-function Bars({ items, total, colorAt = (i) => PALETTE[i % PALETTE.length], fmt }) {
+function Bars({ items, total, colorAt = (i) => PALETTE[i % PALETTE.length], fmt, onSelect }) {
   if (!items.length) return <p className="muted">Aucune donnée.</p>;
   const max = Math.max(...items.map((x) => Math.abs(x.value)), 1);
   return (
     <div className="rank">
       {items.map((x, i) => (
-        <div className="rankrow" key={x.name}>
+        <div className={'rankrow' + (onSelect && !x.nosel ? ' clickable' : '')} key={x.name} role={onSelect && !x.nosel ? 'button' : undefined} tabIndex={onSelect && !x.nosel ? 0 : undefined}
+          onClick={() => onSelect && !x.nosel && onSelect(x.name)} onKeyDown={(e) => { if (onSelect && !x.nosel && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(x.name); } }}>
           <span className="nm" title={x.name}>{x.name}</span>
           <span className="bar"><i style={{ '--c': x.color || colorAt(i), width: `${(Math.abs(x.value) / max) * 100}%` }} /></span>
           <em>{fmt ? fmt(x) : total ? pct1((x.value / total) * 100) : eur(x.value)}</em>
@@ -35,7 +38,8 @@ function Bars({ items, total, colorAt = (i) => PALETTE[i % PALETTE.length], fmt 
 // Pondération par la valeur détenue. pick(a) → [{ label, pct }] ou null (actif non couvert).
 function weighted(assets, lat, pick) {
   let total = 0, covered = 0, missing = [];
-  const m = new Map();
+  const m = new Map(), who = new Map();
+  const note = (label, a, amount) => { if (!who.has(label)) who.set(label, []); who.get(label).push({ a, amount }); };
   for (const a of assets) {
     const v = lat[a.id] ? lat[a.id].value : 0;
     if (v <= 0) continue;
@@ -44,20 +48,27 @@ function weighted(assets, lat, pick) {
     if (!parts || !parts.length) { missing.push(a); continue; }
     covered += v;
     let sum = 0;
-    for (const p of parts) { m.set(p.label, (m.get(p.label) || 0) + (v * p.pct) / 100); sum += p.pct; }
-    if (sum < 99) m.set('Non classé', (m.get('Non classé') || 0) + (v * (100 - sum)) / 100);
+    for (const p of parts) { m.set(p.label, (m.get(p.label) || 0) + (v * p.pct) / 100); note(p.label, a, (v * p.pct) / 100); sum += p.pct; }
+    if (sum < 99) { m.set('Non classé', (m.get('Non classé') || 0) + (v * (100 - sum)) / 100); note('Non classé', a, (v * (100 - sum)) / 100); }
   }
   const items = [...m].map(([name, value]) => ({ name, value: r2(value) })).sort((a, b) => b.value - a.value);
-  return { items, total, covered, missing, sum: items.reduce((s, x) => s + x.value, 0) };
+  // Part du patrimoine sans information : affichée comme une ligne à part (pourcentages relatifs au patrimoine total).
+  for (const a of missing) note('Sans information', a, lat[a.id] ? lat[a.id].value : 0);
+  const gap = r2(total - covered);
+  if (gap > 0.5) items.push({ name: 'Sans information', value: gap, color: '#D8D4CC' });
+  return { items, total, covered, missing, who };
 }
 
-export default function AnalyseTab({ d, lat }) {
+export default function AnalyseTab({ d, g = {}, lat, reload }) {
   const assets = d.assets;
   const info = d.info || {};
   const total = useMemo(() => assets.reduce((s, a) => s + Math.max(0, lat[a.id] ? lat[a.id].value : 0), 0), [assets, lat]);
   const [targets, setTargets] = useState({});
   const [tmsg, setTmsg] = useState('');
   const [threshold, setThreshold] = useState('30');
+  const [repTab, setRepTab] = useState('class');
+  const [detail, setDetail] = useState(null);   // fiche d'une ligne
+  const [expo, setExpo] = useState(null);       // { kind, label } : lignes concernées par un secteur / une zone
 
   useEffect(() => {
     let off = false;
@@ -116,11 +127,10 @@ export default function AnalyseTab({ d, lat }) {
       <p className="hint">Patrimoine analysé : <b>{eur(total)}</b> sur {lines.length} ligne{lines.length > 1 ? 's' : ''}.</p>
 
       <h2>Répartition</h2>
-      <div className="anal-grid">
-        <div><h3>Par classe d’actifs</h3><Donut data={byClass} total={total} /></div>
-        <div><h3>Par enveloppe</h3><Donut data={byEnv} total={total} /></div>
-        <div><h3>Par banque</h3><Donut data={byBank} total={total} /></div>
+      <div className="seg" role="group" aria-label="Répartition" style={{ marginBottom: 8 }}>
+        {[['class', 'Classe d’actifs'], ['env', 'Enveloppe'], ['bank', 'Banque']].map(([k, l]) => <button key={k} className={repTab === k ? 'on' : ''} onClick={() => setRepTab(k)}>{l}</button>)}
       </div>
+      <Donut data={repTab === 'class' ? byClass : repTab === 'env' ? byEnv : byBank} total={total} />
 
       <h2>Liquidité et horizon</h2>
       <Bars items={hz} total={total} colorAt={hzColor} />
@@ -129,8 +139,13 @@ export default function AnalyseTab({ d, lat }) {
       {perf.rows.length === 0 ? <p className="muted">Renseigne le montant investi des lignes pour voir leur performance.</p> : (
         <>
           <p className="hint">+/- value totale (lignes avec montant investi) : <b className={perf.totalGain < 0 ? 'neg' : 'pos'}>{eur(perf.totalGain, 0)}</b></p>
-          <Bars items={perf.rows.map((x) => ({ name: x.a.name, value: x.g.abs, color: x.g.abs < 0 ? '#E8A0A0' : '#7FCBA5', pct: x.g.pct, share: perf.totalGain ? (x.g.abs / perf.totalGain) * 100 : 0 }))}
-            fmt={(x) => `${eur(x.value, 0)} · ${fmtPct(x.pct)}${perf.totalGain > 0 && x.value > 0 ? ` · ${pct1(x.share)} du gain` : ''}`} />
+          {(() => { const mx = Math.max(...perf.rows.map((x) => Math.abs(x.g.abs)), 1); return perf.rows.map((x) => (
+            <button type="button" className="rowx" key={x.a.id} onClick={() => setDetail(x.a)}>
+              <b>{x.a.name}</b>
+              <span className="bar"><i style={{ '--c': x.g.abs < 0 ? '#E8A0A0' : '#7FCBA5', width: `${(Math.abs(x.g.abs) / mx) * 100}%` }} /></span>
+              <span className="sub"><span className={x.g.abs < 0 ? 'neg' : 'pos'}>{eur(x.g.abs, 0)} · {fmtPct(x.g.pct)}</span>{perf.totalGain > 0 && x.g.abs > 0 ? ` · ${pct1((x.g.abs / perf.totalGain) * 100)} du gain` : ''}</span>
+            </button>
+          )); })()}
         </>
       )}
 
@@ -143,7 +158,7 @@ export default function AnalyseTab({ d, lat }) {
           return (
             <div className="alloc" key={c}>
               <span>{c}</span>
-              <span className="muted">{pct1((cur / total) * 100)} · {eur(cur, 0)}</span>
+              <span className="cur">{pct1((cur / total) * 100)}<small>{eur(cur, 0)}</small></span>
               <label className="fld mini"><span>Cible %</span><input type="text" inputMode="decimal" value={targets[c] ?? ''} onChange={(e) => setTargets({ ...targets, [c]: e.target.value })} /></label>
               <b className={targets[c] === undefined || targets[c] === '' ? 'muted' : gap > 0 ? 'pos' : gap < 0 ? 'neg' : ''}>
                 {targets[c] === undefined || targets[c] === '' ? '—' : Math.abs(gap) < 1 ? 'Aligné' : gap > 0 ? `Acheter ${eur(gap, 0)}` : `Vendre ${eur(-gap, 0)}`}
@@ -171,16 +186,34 @@ export default function AnalyseTab({ d, lat }) {
       )}
 
       <h2>Exposition sectorielle</h2>
-      <p className="hint">
-        Source : résumés de fonds Yahoo, mis à jour avec « Actualiser les cours »{lastInfo ? ` (dernière fois le ${dateFr(lastInfo.slice(0, 10))})` : ' (aucune mise à jour pour le moment)'}.
-        Couverture : <b>{pct1(total ? (sectors.covered / total) * 100 : 0)}</b> du patrimoine.
-      </p>
-      <Bars items={sectors.items} total={sectors.sum} />
+      <div className="covbar"><span>Couverture <b>{pct1(total ? (sectors.covered / total) * 100 : 0)}</b> du patrimoine ({lines.length - sectors.missing.length}/{lines.length} lignes)</span><span className="bar"><i style={{ width: `${total ? (sectors.covered / total) * 100 : 0}%` }} /></span></div>
+      <p className="hint">Source : résumés de fonds Yahoo, mis à jour avec « Actualiser les cours »{lastInfo ? ` (dernière fois le ${dateFr(lastInfo.slice(0, 10))})` : ' (aucune mise à jour pour le moment)'}. Clique sur un secteur pour voir les lignes concernées.</p>
+      <Bars items={sectors.items} total={total} onSelect={(label) => setExpo({ kind: 'sector', label })} />
 
       <h2>Exposition géographique</h2>
-      <p className="hint">Saisie par actif (Modifier l’actif › Exposition géographique) avec préréglages approximatifs. Couverture : <b>{pct1(total ? (geo.covered / total) * 100 : 0)}</b> du patrimoine.</p>
-      <Bars items={geo.items} total={geo.sum} />
-      {geo.missing.length > 0 && <p className="hint">Sans zone : {geo.missing.slice(0, 6).map((a) => a.name).join(', ')}{geo.missing.length > 6 ? ` … (+${geo.missing.length - 6})` : ''}.</p>}
+      <div className="covbar"><span>Couverture <b>{pct1(total ? (geo.covered / total) * 100 : 0)}</b> du patrimoine ({lines.length - geo.missing.length}/{lines.length} lignes)</span><span className="bar"><i style={{ width: `${total ? (geo.covered / total) * 100 : 0}%` }} /></span></div>
+      <p className="hint">Saisie par actif (Modifier l’actif › Exposition géographique), avec préréglages approximatifs. Clique sur une zone pour voir les lignes concernées.</p>
+      <Bars items={geo.items} total={total} onSelect={(label) => setExpo({ kind: 'geo', label })} />
+
+      {expo && (() => {
+        const src = expo.kind === 'sector' ? sectors : geo;
+        const list = (src.who.get(expo.label) || []).slice().sort((a, b) => b.amount - a.amount);
+        const sumAmt = list.reduce((x, y) => x + y.amount, 0);
+        return (
+          <Modal title={`${expo.kind === 'sector' ? 'Secteur' : 'Zone'} · ${expo.label}`} onClose={() => setExpo(null)}>
+            <div className="formgrid flat">
+              <p className="hint" style={{ margin: 0 }}>{list.length} ligne{list.length > 1 ? 's' : ''} · <b>{eur(sumAmt, 0)}</b> ({pct1((sumAmt / total) * 100)} du patrimoine)</p>
+              {list.map(({ a, amount }) => (
+                <button type="button" className="rowx" key={a.id} onClick={() => { setExpo(null); setDetail(a); }}>
+                  <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{a.name}</b><b>{eur(amount, 0)}</b></span>
+                  <span className="sub">{pct1(lat[a.id] && lat[a.id].value ? (amount / lat[a.id].value) * 100 : 0)} de la ligne · {a.bank || ''}{a.envelope ? ` · ${a.envelope}` : ''}</span>
+                </button>
+              ))}
+            </div>
+          </Modal>
+        );
+      })()}
+      {detail && <AssetDetail asset={detail} assets={assets} g={g} info={info} onClose={() => setDetail(null)} onChange={reload} />}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Sankey,
   LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, AreaChart, Area,
@@ -12,16 +12,35 @@ const TICK = { fontSize: 12, fill: 'var(--muted)' };
 const Empty = () => <p className="muted pad">Aucune donnée sur cette sélection.</p>;
 const short = (v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(1).replace('.0', '')} k` : v);
 
+// Dégradé de chaque part (couleur plus claire → couleur pleine).
+function SliceDefs({ id, data }) {
+  return (
+    <defs>
+      {data.map((d, i) => {
+        const c = d.color || colorOf(d.name);
+        return (
+          <linearGradient key={d.name} id={`${id}-${i}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={c} stopOpacity={0.55} /><stop offset="100%" stopColor={c} stopOpacity={1} />
+          </linearGradient>
+        );
+      })}
+    </defs>
+  );
+}
+const gid = (raw) => String(raw).replace(/[^a-zA-Z0-9]/g, '');
+
 export function CategoryPie({ data, onSelect }) {
+  const uid = gid(useId());
   const total = data.reduce((s, d) => s + d.value, 0);
   if (!total) return <Empty />;
   return (
     <div className="pie">
       <ResponsiveContainer width="100%" height={260}>
         <PieChart>
+          <SliceDefs id={`pie${uid}`} data={data} />
           <Pie data={data} dataKey="value" nameKey="name" innerRadius="45%" outerRadius="92%" paddingAngle={1} stroke="none" isAnimationActive={false}
             onClick={(d) => onSelect && d && onSelect(d.name)} style={onSelect ? { cursor: 'pointer' } : undefined}>
-            {data.map((d) => <Cell key={d.name} fill={d.color || colorOf(d.name)} />)}
+            {data.map((d, i) => <Cell key={d.name} fill={`url(#pie${uid}-${i})`} />)}
           </Pie>
           <Tooltip formatter={(v) => eur(v)} contentStyle={TIP} />
         </PieChart>
@@ -113,20 +132,28 @@ export function FlowSankey({ data, onSelect }) {
 }
 
 export function TrendLines({ data, series, xKey = 'month', xFormat = monthLabel }) {
+  const uid = gid(useId());
   if (!data.length) return <Empty />;
   return (
     <ResponsiveContainer width="100%" height={300}>
-      <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+      <AreaChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+        <defs>
+          {series.map((s, i) => (
+            <linearGradient key={s.key} id={`tl${uid}-${i}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={s.color} stopOpacity={0.32} /><stop offset="100%" stopColor={s.color} stopOpacity={0.02} />
+            </linearGradient>
+          ))}
+        </defs>
         <CartesianGrid stroke="var(--line)" vertical={false} />
         <XAxis dataKey={xKey} tickFormatter={xFormat} tick={TICK} />
         <YAxis width={48} tickFormatter={short} tick={TICK} />
         <Tooltip labelFormatter={xFormat} formatter={(v) => eur(v)} contentStyle={TIP} />
         <Legend />
-        {series.map((s) => (
-          <Line key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={s.color}
+        {series.map((s, i) => (
+          <Area key={s.key} type="monotone" dataKey={s.key} name={s.label} stroke={s.color} fill={`url(#tl${uid}-${i})`}
             strokeWidth={2} strokeDasharray={s.dash} dot={{ r: 3 }} isAnimationActive={false} />
         ))}
-      </LineChart>
+      </AreaChart>
     </ResponsiveContainer>
   );
 }
@@ -192,6 +219,7 @@ export function WealthChart({ data, long }) {
 
 // Anneau avec total au centre et liste des parts (barres pointillées).
 export function Donut({ data, total, label = 'Total' }) {
+  const uidD = gid(useId());
   const sum = data.reduce((s, d) => s + d.value, 0);
   if (!sum) return <Empty />;
   return (
@@ -199,8 +227,9 @@ export function Donut({ data, total, label = 'Total' }) {
       <div className="donutbox">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
+            <SliceDefs id={`dn${uidD}`} data={data} />
             <Pie data={data} dataKey="value" nameKey="name" innerRadius="72%" outerRadius="100%" paddingAngle={1.5} stroke="none" isAnimationActive={false}>
-              {data.map((d) => <Cell key={d.name} fill={d.color || colorOf(d.name)} />)}
+              {data.map((d, i) => <Cell key={d.name} fill={`url(#dn${uidD}-${i})`} />)}
             </Pie>
             <Tooltip formatter={(v) => eur(v)} contentStyle={TIP} />
           </PieChart>

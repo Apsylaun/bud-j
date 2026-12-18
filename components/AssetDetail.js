@@ -1,12 +1,14 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import Modal from './Modal.js';
 import BankIcon from './BankIcon.js';
 import { FilterMenu, Checklist } from './FilterMenu.js';
 import { getSupabase } from '../lib/supabase.js';
 import { eur, dateFr } from '../lib/format.js';
 import { gainOf, fmtPct } from '../lib/wealth.js';
+import { pushUndo } from '../lib/undo.js';
+import { friendly } from '../lib/errors.js';
 
 const COLORS = ['#7FB2E5', '#F4A0C4', '#7FCBA5', '#F4B183', '#B7A4E3', '#E6C96B'];
 const RANGES = [['1M', 31], ['3M', 92], ['6M', 183], ['1A', 366]];
@@ -27,7 +29,9 @@ async function fetchInfo(asset, summary) {
 // Série d'un actif : cours de marché (Yahoo, 1 an) si disponible, sinon valeurs enregistrées dans l'app.
 const ownSeries = (list) => (list || []).map((p) => ({ date: p.date, v: p.value }));
 
-export default function AssetDetail({ asset, assets, g, info = {}, onClose }) {
+export default function AssetDetail({ asset, assets, g, info = {}, onClose, onChange }) {
+  const gradId = `ad${asset.id}`.replace(/[^a-zA-Z0-9]/g, '');
+  const [hmsg, setHmsg] = useState('');
   const own = g[asset.id] || [];
   const last = own.length ? own[own.length - 1] : null;
   const stored = info[asset.id] || null; // résumé enregistré lors de la dernière actualisation des cours
@@ -100,6 +104,15 @@ export default function AssetDetail({ asset, assets, g, info = {}, onClose }) {
   const unit = market ? market[market.length - 1].v : (qty > 0 && last ? last.value / qty : null);
   const pru = qty > 0 && Number(asset.invested) > 0 ? Number(asset.invested) / qty : null;
   const sum = stored;
+  async function delValue(v) {
+    const { error } = await getSupabase().from('asset_values').delete().eq('id', v.id);
+    if (error) { setHmsg(friendly(error)); return; }
+    pushUndo('Suppression de relevé', async () => {
+      const r = await getSupabase().from('asset_values').insert({ id: v.id, asset_id: asset.id, date: v.date, value: v.value });
+      if (r.error) throw r.error;
+    });
+    if (onChange) onChange();
+  }
   const choices = assets.filter((a) => a.id !== asset.id && (g[a.id] || a.ticker || a.isin));
 
   return (
@@ -110,21 +123,27 @@ export default function AssetDetail({ asset, assets, g, info = {}, onClose }) {
           {asset.isin ? `ISIN ${asset.isin}` : 'ISIN non renseigné'} · {asset.ticker ? `Ticker ${asset.ticker}` : stored && stored.ticker ? `Ticker ${stored.ticker}` : 'Ticker non renseigné'} · Devise {(sum && sum.currency) || 'EUR'}
         </p>
 
-        <div className="bigval">{last ? eur(last.value, 2) : '–'}<small>{last ? ` au ${dateFr(last.date)}` : ''}</small></div>
-
-        <div className="kv">
-          {qty > 0 && <div><small>Quantité</small><b>{num(qty, 4)}</b></div>}
-          {gain && <div><small>+/- value</small><b className={gain.abs < 0 ? 'neg' : 'pos'}>{eur(gain.abs, 2)} ({fmtPct(gain.pct)})</b></div>}
-          {unit != null && <div><small>Valeur à l’unité</small><b>{eur(unit, 2)}</b></div>}
-          {pru != null && <div><small>PRU</small><b>{eur(pru, 2)}</b></div>}
+        <div className="bigval">
+          {last ? eur(last.value, 2) : '–'}
+          {gain && <span className={'gl ' + (gain.abs < 0 ? 'neg' : 'pos')}>{gain.abs > 0 ? '+' : ''}{eur(gain.abs, 2)} ({fmtPct(gain.pct)})</span>}
+          <small>{last ? ` au ${dateFr(last.date)}` : ''}</small>
         </div>
 
-        <div className="kv" style={{ marginTop: 8 }}>
-          {[['1 jour', 1], ['1 mois', 31], ['1 an', 366]].map(([l, d]) => {
-            const v = variation(d);
-            return <div key={l}><small>Variation {l}</small><b className={v != null && v < 0 ? 'neg' : v != null ? 'pos' : ''}>{v == null ? '–' : fmtPct(v)}</b></div>;
-          })}
+        <div className="kv3">
+          <div><small>Quantité</small><b>{qty > 0 ? num(qty, 4) : '–'}</b></div>
+          <div><small>PRU</small><b>{pru != null ? eur(pru, 2) : '–'}</b></div>
+          <div><small>Valeur unitaire</small><b>{unit != null ? eur(unit, 2) : '–'}</b></div>
         </div>
+
+        <table className="vartab" style={{ marginTop: 8 }}>
+          <thead><tr><th /><th>1 jour</th><th>1 semaine</th><th>1 mois</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>Variation</td>
+              {[1, 7, 31].map((d) => { const v = variation(d); return <td key={d} className={v != null && v < 0 ? 'neg' : v != null ? 'pos' : ''}>{v == null ? '–' : fmtPct(v)}</td>; })}
+            </tr>
+          </tbody>
+        </table>
 
         <h3>Évolution</h3>
         <div className="form" style={{ alignItems: 'center' }}>
@@ -142,19 +161,26 @@ export default function AssetDetail({ asset, assets, g, info = {}, onClose }) {
         {!market && (asset.ticker || asset.isin) && <button type="button" className="btn ghost sm" disabled={loading} onClick={loadHistory}>Charger l’historique de marché (1 an)</button>}
         {chart.data.length > 1 ? (
           <ResponsiveContainer width="100%" height={260}>
-            <LineChart data={chart.data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+            <AreaChart data={chart.data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+              <defs>
+                {chart.lines.map((l, i) => (
+                  <linearGradient key={l.key} id={`${gradId}${i}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={COLORS[i % COLORS.length]} stopOpacity={0.35} /><stop offset="100%" stopColor={COLORS[i % COLORS.length]} stopOpacity={0.02} />
+                  </linearGradient>
+                ))}
+              </defs>
               <CartesianGrid stroke="var(--line)" vertical={false} />
               <XAxis dataKey="date" tickFormatter={(d) => dateFr(d).slice(0, 5)} tick={{ fontSize: 12, fill: 'var(--muted)' }} minTickGap={24} />
               <YAxis width={52} domain={['auto', 'auto']} tick={{ fontSize: 12, fill: 'var(--muted)' }} tickFormatter={(v) => num(v, normalized ? 0 : 0)} />
               <Tooltip labelFormatter={(d) => dateFr(d)} formatter={(v) => (normalized ? num(v, 1) : eur(v, 2))} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 8, color: 'var(--ink)' }} />
               {chart.lines.length > 1 && <Legend onMouseEnter={(o) => setHover(o.dataKey)} onMouseLeave={() => setHover(null)} />}
               {chart.lines.map((l, i) => (
-                <Line key={l.key} type="monotone" dataKey={l.key} name={l.label} stroke={COLORS[i % COLORS.length]}
-                  strokeWidth={l.key === 'main' ? 2.5 : 2} strokeOpacity={l.key === 'main' || hover === l.key ? 1 : 0.4}
+                <Area key={l.key} type="monotone" dataKey={l.key} name={l.label} stroke={COLORS[i % COLORS.length]} fill={`url(#${gradId}${i})`}
+                  strokeWidth={l.key === 'main' ? 2.5 : 2} strokeOpacity={l.key === 'main' || hover === l.key ? 1 : 0.4} fillOpacity={l.key === 'main' || hover === l.key ? 1 : 0.35}
                   dot={false} activeDot={{ r: 4 }} isAnimationActive={false} connectNulls
                   onMouseEnter={() => setHover(l.key)} onMouseLeave={() => setHover(null)} />
               ))}
-            </LineChart>
+            </AreaChart>
           </ResponsiveContainer>
         ) : <p className="muted">Pas assez de points sur cette période.</p>}
 
@@ -185,6 +211,19 @@ export default function AssetDetail({ asset, assets, g, info = {}, onClose }) {
             <p className="hint">Données Yahoo Finance, indicatives{sum.fetched_at ? ` · mises à jour le ${dateFr(sum.fetched_at.slice(0, 10))}` : ''}. La répartition géographique se saisit dans « Modifier l’actif » (voir l’onglet Analyse).</p>
           </>
         )}
+
+        <h3>Historique des valeurs</h3>
+        {hmsg && <p className="err">{hmsg}</p>}
+        {own.length === 0 && <p className="muted">Aucune valeur enregistrée.</p>}
+        {[...own].reverse().map((h, i, arr) => {
+          const prev = arr[i + 1];
+          return (
+            <div className="histrow" key={h.id}>
+              <span>{dateFr(h.date)} <span className="muted">{prev && prev.value ? fmtPct(((h.value - prev.value) / prev.value) * 100) : ''}</span></span>
+              <span className="form"><b>{eur(h.value, 2)}</b><button className="btn danger sm" onClick={() => delValue(h)}>Suppr.</button></span>
+            </div>
+          );
+        })}
       </div>
     </Modal>
   );

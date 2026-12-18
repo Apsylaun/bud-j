@@ -41,6 +41,8 @@ function Login() {
 
   return (
     <form className="login" onSubmit={submit}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="mascot-login" src="/budj.png" alt="" width="132" height="132" />
       <h1>Bud-J</h1>
       <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required />
       <input type="password" placeholder="Mot de passe" value={pwd} onChange={(e) => setPwd(e.target.value)} autoComplete="current-password" required />
@@ -152,7 +154,10 @@ export default function Shell({ children }) {
   return (
     <div className="app">
       <header className="mobilebar">
-        <span>Bud-J</span>
+        <span className="mbrand">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/budj.png" alt="" width="34" height="34" />Bud-J
+        </span>
         <button className="undo mob" onClick={doUndo} disabled={!undoLabel} aria-label="Annuler la dernière modification"><UndoIcon /></button>
         <button className="logout mob" onClick={() => getSupabase().auth.signOut()}>Déconnexion</button>
       </header>
@@ -165,7 +170,7 @@ export default function Shell({ children }) {
           </Link>
         ))}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="mascot desk" src="/budj.png" alt="Bud-J" width="96" height="96" />
+        <img className="mascot desk" src="/budj.png" alt="Bud-J" width="150" height="150" />
         <button className="undo desk" onClick={doUndo} disabled={!undoLabel} title={undoLabel ? `Annuler : ${undoLabel} (Ctrl+Z)` : 'Rien à annuler'}>
           <UndoIcon /> <span>Annuler</span>
         </button>
