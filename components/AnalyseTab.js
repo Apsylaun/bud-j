@@ -7,7 +7,7 @@ import { getSupabase } from '../lib/supabase.js';
 import { friendly } from '../lib/errors.js';
 import { eur, dateFr } from '../lib/format.js';
 import { CLASSES, breakdown, gainOf, fmtPct, r2 } from '../lib/wealth.js';
-import { ZONES } from '../lib/geo.js';
+import { ZONES, suggestPreset, CONF_LABEL } from '../lib/geo.js';
 
 const PALETTE = ['#7FB2E5', '#F4A0C4', '#7FCBA5', '#F4B183', '#B7A4E3', '#E6C96B', '#9AD0D0', '#C9A7A0', '#A8C686', '#D6A2E8'];
 const pct1 = (x) => `${(Math.round(x * 10) / 10).toLocaleString('fr-FR')} %`;
@@ -99,7 +99,22 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
   }, [assets, lat]);
 
   const sectors = useMemo(() => weighted(assets, lat, (a) => (info[a.id] && info[a.id].sectors && info[a.id].sectors.length ? info[a.id].sectors.map((s) => ({ label: s.label, pct: s.pct })) : null)), [assets, lat, info]);
-  const geo = useMemo(() => weighted(assets, lat, (a) => (a.geo ? Object.entries(a.geo).map(([label, pct]) => ({ label, pct: Number(pct) })) : null)), [assets, lat]);
+  // Zones : valeurs enregistrées sur l'actif, sinon préréglage suggéré d'après son nom (appliqué automatiquement, sans enregistrement).
+  const geoOf = (a) => a.geo || (suggestPreset(a) ? suggestPreset(a).geo : null);
+  const geo = useMemo(() => weighted(assets, lat, (a) => { const g = geoOf(a); return g ? Object.entries(g).map(([label, pct]) => ({ label, pct: Number(pct) })) : null; }), [assets, lat]); // eslint-disable-line react-hooks/exhaustive-deps
+  const autoGeo = assets.filter((a) => !a.geo && suggestPreset(a) && lat[a.id] && lat[a.id].value > 0);
+  const autoVal = autoGeo.reduce((s, a) => s + lat[a.id].value, 0);
+  const guess = autoGeo.filter((a) => suggestPreset(a).conf === 'estime');
+  const [gmsg, setGmsg] = useState('');
+  async function saveSuggested() {
+    setGmsg('');
+    try {
+      const sb = getSupabase();
+      for (const a of autoGeo) { const r = await sb.from('assets').update({ geo: suggestPreset(a).geo }).eq('id', a.id); if (r.error) throw r.error; }
+      setGmsg(`${autoGeo.length} ligne${autoGeo.length > 1 ? 's' : ''} enregistrée${autoGeo.length > 1 ? 's' : ''}.`);
+      if (reload) reload();
+    } catch (e) { setGmsg(/geo/.test(e.message || '') ? 'Colonne absente : relance supabase/008_update.sql (bloc v12).' : friendly(e)); }
+  }
 
   const lines = assets.map((a) => ({ a, v: lat[a.id] ? lat[a.id].value : 0 })).filter((x) => x.v > 0).sort((x, y) => y.v - x.v);
   const th = Number(String(threshold).replace(',', '.')) || 0;
@@ -194,7 +209,17 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
 
       <h2>Exposition géographique</h2>
       <div className="covbar"><span>Couverture <b>{pct1(total ? (geo.covered / total) * 100 : 0)}</b> du patrimoine ({lines.length - geo.missing.length}/{lines.length} lignes)</span><span className="bar"><i style={{ width: `${total ? (geo.covered / total) * 100 : 0}%` }} /></span></div>
-      <p className="hint">Saisie par actif (Modifier l’actif › Exposition géographique), avec préréglages approximatifs. Clique sur une zone pour voir les lignes concernées.</p>
+      <p className="hint">Zones enregistrées par actif (Modifier l’actif › Exposition géographique) ; à défaut, préréglage suggéré d’après le nom. Clique sur une zone pour voir les lignes concernées.</p>
+      {autoGeo.length > 0 && (
+        <div className="warn">
+          {autoGeo.length} ligne{autoGeo.length > 1 ? 's' : ''} ({pct1(total ? (autoVal / total) * 100 : 0)} du patrimoine) utilise{autoGeo.length > 1 ? 'nt' : ''} un préréglage automatique, non enregistré
+          {guess.length > 0 ? ` — dont ${guess.length} estimation${guess.length > 1 ? 's' : ''} à vérifier (${CONF_LABEL.estime.toLowerCase()})` : ''}.
+          <div className="form" style={{ marginTop: 6 }}>
+            <button className="btn sm" onClick={saveSuggested}>Enregistrer ces zones sur les lignes</button>
+            {gmsg && <span className="hint">{gmsg}</span>}
+          </div>
+        </div>
+      )}
       <Bars items={geo.items} total={total} onSelect={(label) => setExpo({ kind: 'geo', label })} />
 
       {grp && (() => {
