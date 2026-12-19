@@ -30,34 +30,40 @@ function SliceDefs({ id, data }) {
 const gid = (raw) => String(raw).replace(/[^a-zA-Z0-9]/g, '');
 
 // Camembert plein (sans anneau), légende compacte : pastille, nom, part. Cliquable si onSelect.
+const PIE_COLORS = ['#7FB2E5', '#F4A0C4', '#7FCBA5', '#F4B183', '#B7A4E3', '#E6C96B', '#9AD0D0', '#E8A0A0', '#A8C686', '#D6A2E8', '#C9A7A0', '#8FA9D9'];
 export function AssetPie({ data, total, onSelect, height = 300 }) {
+  const colorAt = (d, i) => d.color || PIE_COLORS[i % PIE_COLORS.length];
   const sum = data.reduce((s, d) => s + d.value, 0);
   if (!sum) return <Empty />;
   const top = data.slice(0, 12);
   const rest = data.slice(12).reduce((s, d) => s + d.value, 0);
   return (
     <div className="assetpie">
+      <div className="assetpie-chart">
       <ResponsiveContainer width="100%" height={height}>
         <PieChart>
           <Pie data={data} dataKey="value" nameKey="name" innerRadius={0} outerRadius="94%" paddingAngle={1} stroke="var(--bg)" strokeWidth={1.5} isAnimationActive={false}
             onClick={(d) => onSelect && d && onSelect(d.name)} style={onSelect ? { cursor: 'pointer' } : undefined}>
-            {data.map((d) => <Cell key={d.name} fill={d.color || colorOf(d.name)} />)}
+            {data.map((d, i) => <Cell key={d.name} fill={colorAt(d, i)} />)}
           </Pie>
           <Tooltip formatter={(v) => eur(v)} contentStyle={TIP} />
         </PieChart>
       </ResponsiveContainer>
+      </div>
+      <div className="assetpie-side">
       <ul className="legend">
-        {top.map((d) => (
+        {top.map((d, i) => (
           <li key={d.name} className={onSelect ? 'clickable' : ''} role={onSelect ? 'button' : undefined} tabIndex={onSelect ? 0 : undefined}
             onClick={() => onSelect && onSelect(d.name)} onKeyDown={(e) => { if (onSelect && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(d.name); } }}>
-            <i style={{ background: d.color || colorOf(d.name) }} />
+            <i style={{ background: colorAt(d, i) }} />
             <span className="nm" title={d.name}>{d.name}</span>
             <b>{Math.round((d.value / sum) * 1000) / 10} %</b>
           </li>
         ))}
         {rest > 0 && <li className="muted"><i style={{ background: 'var(--line)' }} /><span className="nm">Autres</span><b>{Math.round((rest / sum) * 1000) / 10} %</b></li>}
       </ul>
-      {total != null && <p className="hint" style={{ textAlign: 'center' }}>Total : {eur(total)}</p>}
+      {total != null && <p className="hint">Total : {eur(total)}</p>}
+      </div>
     </div>
   );
 }

@@ -36,13 +36,14 @@ function Bars({ items, total, colorAt = (i) => PALETTE[i % PALETTE.length], fmt,
 }
 
 // Pondération par la valeur détenue. pick(a) → [{ label, pct }] ou null (actif non couvert).
-function weighted(assets, lat, pick) {
-  let total = 0, covered = 0, missing = [];
+function weighted(assets, lat, pick, skip = () => false) {
+  let total = 0, covered = 0, missing = [], off = 0;
   const m = new Map(), who = new Map();
   const note = (label, a, amount) => { if (!who.has(label)) who.set(label, []); who.get(label).push({ a, amount }); };
   for (const a of assets) {
     const v = lat[a.id] ? lat[a.id].value : 0;
     if (v <= 0) continue;
+    if (skip(a)) { off += v; continue; } // hors marché : ni couvert, ni manquant
     total += v;
     const parts = pick(a);
     if (!parts || !parts.length) { missing.push(a); continue; }
@@ -56,7 +57,7 @@ function weighted(assets, lat, pick) {
   for (const a of missing) note('Sans information', a, lat[a.id] ? lat[a.id].value : 0);
   const gap = r2(total - covered);
   if (gap > 0.5) items.push({ name: 'Sans information', value: gap, color: '#D8D4CC' });
-  return { items, total, covered, missing, who };
+  return { items, total, covered, missing, who, off };
 }
 
 export default function AnalyseTab({ d, g = {}, lat, reload }) {
@@ -98,11 +99,14 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
     return { rows: rows.sort((a, b) => b.g.abs - a.g.abs), totalGain };
   }, [assets, lat]);
 
-  const sectors = useMemo(() => weighted(assets, lat, (a) => (info[a.id] && info[a.id].sectors && info[a.id].sectors.length ? info[a.id].sectors.map((s) => ({ label: s.label, pct: s.pct })) : null)), [assets, lat, info]);
+  // Trésorerie (comptes courants, livrets) : pas d'exposition de marché, exclue par défaut. Les fonds euros restent dans les zones (obligations zone euro).
+  const [cashIn, setCashIn] = useState(false);
+  const isCash = (a) => a.asset_class === 'Liquidité' && a.asset_type !== 'Fonds euros';
+  const sectors = useMemo(() => weighted(assets, lat, (a) => (info[a.id] && info[a.id].sectors && info[a.id].sectors.length ? info[a.id].sectors.map((s) => ({ label: s.label, pct: s.pct })) : null), (a) => a.asset_class === 'Liquidité'), [assets, lat, info]);
   // Zones : valeurs enregistrées sur l'actif, sinon préréglage suggéré d'après son nom (appliqué automatiquement, sans enregistrement).
-  const geoOf = (a) => a.geo || (suggestPreset(a) ? suggestPreset(a).geo : null);
-  const geo = useMemo(() => weighted(assets, lat, (a) => { const g = geoOf(a); return g ? Object.entries(g).map(([label, pct]) => ({ label, pct: Number(pct) })) : null; }), [assets, lat]); // eslint-disable-line react-hooks/exhaustive-deps
-  const autoGeo = assets.filter((a) => !a.geo && suggestPreset(a) && lat[a.id] && lat[a.id].value > 0);
+  const geoOf = (a) => a.geo || (isCash(a) ? (cashIn ? { 'France': 100 } : null) : (suggestPreset(a) ? suggestPreset(a).geo : null));
+  const geo = useMemo(() => weighted(assets, lat, (a) => { const g = geoOf(a); return g ? Object.entries(g).map(([label, pct]) => ({ label, pct: Number(pct) })) : null; }, (a) => isCash(a) && !cashIn), [assets, lat, cashIn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const autoGeo = assets.filter((a) => !a.geo && !isCash(a) && suggestPreset(a) && lat[a.id] && lat[a.id].value > 0);
   const autoVal = autoGeo.reduce((s, a) => s + lat[a.id].value, 0);
   const guess = autoGeo.filter((a) => suggestPreset(a).conf === 'estime');
   const [gmsg, setGmsg] = useState('');
@@ -203,12 +207,15 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
       )}
 
       <h2>Exposition sectorielle</h2>
-      <div className="covbar"><span>Couverture <b>{pct1(total ? (sectors.covered / total) * 100 : 0)}</b> du patrimoine ({lines.length - sectors.missing.length}/{lines.length} lignes)</span><span className="bar"><i style={{ width: `${total ? (sectors.covered / total) * 100 : 0}%` }} /></span></div>
+      <div className="covbar"><span>Couverture <b>{pct1(sectors.total ? (sectors.covered / sectors.total) * 100 : 0)}</b> du patrimoine hors liquidités ({sectors.total ? Math.round(sectors.total) : 0} €)</span><span className="bar"><i style={{ width: `${sectors.total ? (sectors.covered / sectors.total) * 100 : 0}%` }} /></span></div>
+      {sectors.off > 0 && <p className="hint">Hors marché : {eur(sectors.off, 0)} ({pct1(total ? (sectors.off / total) * 100 : 0)} du patrimoine, liquidités et fonds euros), exclu de ce calcul.</p>}
       <p className="hint">Source : résumés de fonds Yahoo, mis à jour avec « Actualiser les cours »{lastInfo ? ` (dernière fois le ${dateFr(lastInfo.slice(0, 10))})` : ' (aucune mise à jour pour le moment)'}. Clique sur un secteur pour voir les lignes concernées.</p>
-      <Bars items={sectors.items} total={total} onSelect={(label) => setExpo({ kind: 'sector', label })} />
+      <Bars items={sectors.items} total={sectors.total} onSelect={(label) => setExpo({ kind: 'sector', label })} />
 
       <h2>Exposition géographique</h2>
-      <div className="covbar"><span>Couverture <b>{pct1(total ? (geo.covered / total) * 100 : 0)}</b> du patrimoine ({lines.length - geo.missing.length}/{lines.length} lignes)</span><span className="bar"><i style={{ width: `${total ? (geo.covered / total) * 100 : 0}%` }} /></span></div>
+      <div className="covbar"><span>Couverture <b>{pct1(geo.total ? (geo.covered / geo.total) * 100 : 0)}</b> du patrimoine{cashIn ? '' : ' hors liquidités'} ({geo.total ? Math.round(geo.total) : 0} €)</span><span className="bar"><i style={{ width: `${geo.total ? (geo.covered / geo.total) * 100 : 0}%` }} /></span></div>
+      {geo.off > 0 && <p className="hint">Hors marché : {eur(geo.off, 0)} ({pct1(total ? (geo.off / total) * 100 : 0)} du patrimoine) — comptes courants et livrets, sans exposition de marché, exclus de ce calcul.</p>}
+      <label className="check"><input type="checkbox" checked={cashIn} onChange={(e) => setCashIn(e.target.checked)} /> Inclure les liquidités (comptes courants, livrets) comme exposition France</label>
       <p className="hint">Zones enregistrées par actif (Modifier l’actif › Exposition géographique) ; à défaut, préréglage suggéré d’après le nom. Clique sur une zone pour voir les lignes concernées.</p>
       {autoGeo.length > 0 && (
         <div className="warn">
@@ -220,7 +227,7 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
           </div>
         </div>
       )}
-      <Bars items={geo.items} total={total} onSelect={(label) => setExpo({ kind: 'geo', label })} />
+      <Bars items={geo.items} total={geo.total} onSelect={(label) => setExpo({ kind: 'geo', label })} />
 
       {grp && (() => {
         const keyOf = (a) => (grp.kind === 'class' ? a.asset_class : grp.kind === 'env' ? (a.envelope || a.holder || 'Sans enveloppe') : (a.bank || 'Sans banque'));
@@ -247,7 +254,7 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
         return (
           <Modal title={`${expo.kind === 'sector' ? 'Secteur' : 'Zone'} · ${expo.label}`} onClose={() => setExpo(null)}>
             <div className="formgrid flat">
-              <p className="hint" style={{ margin: 0 }}>{list.length} ligne{list.length > 1 ? 's' : ''} · <b>{eur(sumAmt, 0)}</b> ({pct1((sumAmt / total) * 100)} du patrimoine)</p>
+              <p className="hint" style={{ margin: 0 }}>{list.length} ligne{list.length > 1 ? 's' : ''} · <b>{eur(sumAmt, 0)}</b> ({pct1((sumAmt / (src.total || total)) * 100)} {expo.kind === 'geo' && cashIn ? 'du patrimoine' : 'du patrimoine hors liquidités'})</p>
               {list.map(({ a, amount }) => (
                 <button type="button" className="rowx" key={a.id} onClick={() => { setExpo(null); setDetail(a); }}>
                   <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{a.name}</b><b>{eur(amount, 0)}</b></span>
