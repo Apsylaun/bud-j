@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { eur } from '../lib/format.js';
 import { rpc, r2 } from '../lib/pots.js';
 import { pushUndo } from '../lib/undo.js';
+import { parseDecimal as num } from '../lib/utils.js';
 
-const num = (s) => Number(String(s).replace(',', '.')) || 0;
 
 // Imputer (tout ou partie d') une dépense à un ou plusieurs pots.
 export default function PotSplit({ tx, nodes, existing, onDone, onCancel }) {

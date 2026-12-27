@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { loadAccounts, loadTransactions, loadBalanceHistory } from '../lib/data.js';
 import { summarize, totals, agg, byMonth, pivot, sankey, seriesByCategory, inScope } from '../lib/analytics.js';
-import { UNCATEGORIZED, categoryList, colorOf, registerExtraColors, groupOf, sortedCategories } from '../lib/categories.js';
+import { UNCATEGORIZED, colorOf, registerExtraColors, groupOf, sortedCategories } from '../lib/categories.js';
 import { cacheGet, cacheSet } from '../lib/cache.js';
 import { loadGaps } from '../lib/reconcile.js';
 import BankIcon from '../components/BankIcon.js';
@@ -17,7 +17,9 @@ import Picto from '../components/Picto.js';
 import { Tag } from '../components/Tag.js';
 import { CategoryPie, FlowSankey, TrendLines, PivotTable } from '../components/Charts.js';
 import { loadPots, loadEntries, loadPotMonths, fundedByTx, allocBreakdown, lastMonths, buildTree, ownBalances, potLabel } from '../lib/pots.js';
-import { loadAssets, loadValues, groupValues, totalAt, accountValue, monthAgoDate, fmtPct, r2 } from '../lib/wealth.js';
+import { loadAssets, loadValues, groupValues, totalAt, accountValue, monthAgoDate, r2 } from '../lib/wealth.js';
+import { isoToday } from '../lib/utils.js';
+import VarTag from '../components/VarTag.js';
 
 const SCOPES = [['perso', 'Perso', 'perso'], ['commun', 'Commun', 'commun'], ['consolide', 'Consolidé', 'conso']];
 const SCOPE_CLS = { perso: 'perso', commun: 'commun', consolide: 'conso' };
@@ -29,13 +31,6 @@ const HINTS = {
 };
 const TABS = [['repartition', 'Répartition'], ['flux', 'Flux'], ['evolution', 'Évolution'], ['tableau', 'Tableau']];
 const STATUS = { 'En cours': '#8DB4EA', 'À faire': '#F4B183', 'Fait': '#7FCBA5' };
-
-// Variation affichée sous forme de tag (▲ / ▼).
-function VarTag({ diff, base }) {
-  if (diff === null || diff === undefined) return null;
-  const pct = base ? (diff / base) * 100 : null;
-  return <span className={'vtag' + (diff < 0 ? ' neg' : '')}>{diff < 0 ? '▼' : '▲'} {pct !== null ? fmtPct(Math.abs(pct)).replace('+', '') : eur(Math.abs(diff))}</span>;
-}
 
 export default function Dashboard() {
   const { name } = useUser();
@@ -109,7 +104,6 @@ export default function Dashboard() {
   );
   const kpi = totals(allRows);
   const todo = txs.filter((t) => !t.category && byId[t.account_id] && inScope(byId[t.account_id], scope)).length;
-  const toggle = (c) => setCats((cs) => (cs.includes(c) ? cs.filter((x) => x !== c) : [...cs, c]));
 
   // Vue par groupe : les dépenses sont regroupées sous le groupe de leur catégorie (sinon sous leur propre nom).
   const viewRows = useMemo(() => (by === 'group' ? rows.map((r) => (r.kind === 'expense' ? { ...r, category: groupOf(r.category) || r.category } : r)) : rows), [rows, by]);
@@ -142,7 +136,7 @@ export default function Dashboard() {
   }, [allRows, evoMode, evo, evoShown]);
 
   // ----- blocs -----
-  const today = new Date().toISOString().slice(0, 10);
+  const today = isoToday();
   const ago = monthAgoDate();
   const g = useMemo(() => (wealth ? groupValues(wealth.values) : {}), [wealth]);
   const wTotal = wealth ? totalAt(wealth.assets, g, today) : 0;

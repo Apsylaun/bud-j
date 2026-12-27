@@ -2,13 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getSupabase } from '../../lib/supabase.js';
 import { loadAccounts, loadTransactions, loadRules, reapplyRules, updateRow } from '../../lib/data.js';
-import { categoryOptions, categoryList, sortedCategories, CATEGORY_SEP } from '../../lib/categories.js';
+import { categoryOptions, sortedCategories, CATEGORY_SEP } from '../../lib/categories.js';
 import { stripCard } from '../../lib/parsers.js';
 import { findDuplicates } from '../../lib/duplicates.js';
 import { cacheGet, cacheSet } from '../../lib/cache.js';
 import PigBank from '../../components/PigBank.js';
 import BankIcon from '../../components/BankIcon.js';
-import { suggestPattern, norm } from '../../lib/rules.js';
+import { norm } from '../../lib/rules.js';
 import { eur, dateFr } from '../../lib/format.js';
 import { pushUndo, snapshotOf, onDataChange } from '../../lib/undo.js';
 import { friendly } from '../../lib/errors.js';
@@ -20,50 +20,22 @@ import ImportPanel from '../../components/ImportPanel.js';
 import PotSplit from '../../components/PotSplit.js';
 import { loadPots, loadEntries, ownBalances, buildTree, flatNodes, fundedByTx } from '../../lib/pots.js';
 import { confirmAsk } from '../../lib/confirm.js';
+import { parseDecimal as num, isoToday as today, r2 } from '../../lib/utils.js';
+import { COLS, DEFAULT_ORDER, useWide, useColumnOrder } from '../../components/transactions/columns.js';
+import { PlusIcon, UploadIcon, WarnIcon, BubbleIcon } from '../../components/transactions/icons.js';
+import { Editable } from '../../components/transactions/Editable.js';
+import { CatQueue } from '../../components/transactions/CatQueue.js';
+import { TxModal } from '../../components/transactions/TxModal.js';
+import useFileDrop from '../../components/transactions/useFileDrop.js';
+
+'use client';
 
 const PAGE = 100;
 const TODO = '__todo__';
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const pad = (n) => String(n).padStart(2, '0');
-const today = () => new Date().toISOString().slice(0, 10);
-const num = (s) => Number(String(s).replace(',', '.')) || 0;
-// Colonnes réordonnables (glisser-déposer des en-têtes), ordre mémorisé sur l'appareil.
-const COLS = { date: ['Date', '50px'], year: ['Année', '46px'], label: ['Libellé', 'minmax(0,1fr)'], account: ['Compte', '140px'], category: ['Catégorie', '150px'], amount: ['Montant', '96px'] };
-const DEFAULT_ORDER = ['date', 'year', 'label', 'account', 'category', 'amount'];
-
-function useWide() {
-  const [wide, setWide] = useState(false);
-  useEffect(() => {
-    const m = window.matchMedia('(min-width: 900px)');
-    const f = () => setWide(m.matches);
-    f();
-    m.addEventListener('change', f);
-    return () => m.removeEventListener('change', f);
-  }, []);
-  return wide;
-}
-
-function useColumnOrder() {
-  const [order, setOrder] = useState(DEFAULT_ORDER);
-  useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('budj.cols') || 'null');
-      if (Array.isArray(saved) && saved.length === DEFAULT_ORDER.length && DEFAULT_ORDER.every((k) => saved.includes(k))) setOrder(saved);
-    } catch (e) { /* ordre par défaut */ }
-  }, []);
-  const save = (o) => {
-    setOrder(o);
-    try { localStorage.setItem('budj.cols', JSON.stringify(o)); } catch (e) { /* stockage indisponible */ }
-  };
-  return [order, save];
-}
 
 const EMPTY = { years: [], months: [], accounts: [], cats: [], sens: '', min: '', max: '' };
-
-const PlusIcon = () => <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>;
-const UploadIcon = () => <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V2M4.5 5.5 8 2l3.5 3.5M2 10v3.5h12V10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-const WarnIcon = () => <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 15 14H1z" fill="#F2CF7B" stroke="#C79A1E" strokeWidth="1.2" strokeLinejoin="round" /><path d="M8 6v3.8" stroke="#7A5B00" strokeWidth="1.5" strokeLinecap="round" /><circle cx="8" cy="11.7" r=".9" fill="#7A5B00" /></svg>;
-const BubbleIcon = () => <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H8l-3 2.5v-2.5H2.5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="currentColor" opacity=".9" /></svg>;
 
 // Ce mois, M-1, M-2 (mois civils, heure locale).
 function quickMonths() {
@@ -96,188 +68,6 @@ function defaultsFromFilters(f) {
   return o;
 }
 
-// Cellule modifiable par double-clic : Entrée valide, Échap annule.
-function Editable({ value, display, type = 'text', options, onSave, className = '', title, style }) {
-  const [edit, setEdit] = useState(false);
-  const [v, setV] = useState('');
-  const cancelled = useRef(false);
-  const start = () => { cancelled.current = false; setV(value); setEdit(true); };
-  const commit = (nv) => {
-    if (cancelled.current) return;
-    setEdit(false);
-    if (String(nv) !== String(value)) onSave(nv);
-  };
-  if (!edit) return <span className={className} style={style} title={title} onDoubleClick={start}>{display}</span>;
-  const cls = `inl ${className}`;
-  if (type === 'select') {
-    return (
-      <select autoFocus style={style} className={cls} value={v} onChange={(e) => commit(e.target.value)} onBlur={() => setEdit(false)}>
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-    );
-  }
-  const keys = (e) => {
-    if (e.key === 'Escape') { cancelled.current = true; setEdit(false); }
-    else if (e.key === 'Enter' && !(type === 'textarea' && e.shiftKey)) { e.preventDefault(); commit(v); }
-  };
-  const common = { autoFocus: true, style, className: cls, value: v, onChange: (e) => setV(e.target.value), onBlur: () => commit(v), onKeyDown: keys };
-  if (type === 'textarea') return <textarea {...common} rows={Math.min(5, Math.max(2, Math.ceil(v.length / 38)))} />;
-  return <input {...common} type={type === 'number' ? 'text' : type} inputMode={type === 'number' ? 'decimal' : undefined} />;
-}
-
-// Fenêtre d'ajout / modification d'une opération (commentaire et règle de catégorisation inclus).
-// File de catégorisation : une opération à la fois, avec les catégories en gros boutons (adapté au mobile).
-function CatQueue({ ids, txs, accounts, onPick, onClose }) {
-  const byId = useMemo(() => Object.fromEntries(txs.map((x) => [x.id, x])), [txs]);
-  const [i, setI] = useState(0);
-  const [rule, setRule] = useState(false);
-  const [pattern, setPattern] = useState('');
-  const [busy, setBusy] = useState(false);
-  const t = byId[ids[i]];
-  useEffect(() => { setRule(false); setPattern(t ? suggestPattern(t.label) : ''); }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sc = sortedCategories();
-  const acc = t ? accounts.find((a) => a.id === t.account_id) : null;
-  async function pick(name) {
-    setBusy(true);
-    try { await onPick(t, name, rule ? pattern : null); setI((n) => n + 1); } finally { setBusy(false); }
-  }
-  const btn = (c) => <button key={c.name} type="button" className="catbtn" disabled={busy} onClick={() => pick(c.name)}><Tag name={c.name} color={c.color} /></button>;
-  return (
-    <Modal title={t ? `Catégoriser · ${i + 1}/${ids.length}` : 'Catégoriser'} onClose={onClose}>
-      {!t ? (
-        <div className="formgrid flat"><p style={{ margin: 0 }}>Terminé : {ids.length} opération{ids.length > 1 ? 's' : ''} passée{ids.length > 1 ? 's' : ''} en revue.</p><button className="btn" onClick={onClose}>Fermer</button></div>
-      ) : (
-        <div className="formgrid flat">
-          <div className="item">
-            <span><b>{stripCard(t.label)}</b><br /><span className="muted">{dateFr(t.date)}{acc ? ` · ${acc.name}` : ''}</span></span>
-            <span className={'amt ' + (t.amount < 0 ? 'neg' : 'pos')}>{eur(t.amount, 2)}</span>
-          </div>
-          <div className="catgrid">
-            {sc.normal.map(btn)}
-            {sc.normal.length > 0 && sc.pots.length > 0 && <span className="chipsep" aria-hidden="true" />}
-            {sc.pots.map(btn)}
-          </div>
-          <label className="check"><input type="checkbox" checked={rule} onChange={(e) => setRule(e.target.checked)} /> Créer une règle pour les libellés contenant :</label>
-          {rule && <input type="text" value={pattern} onChange={(e) => setPattern(e.target.value)} aria-label="Motif de la règle" />}
-          <div className="form">
-            <button className="btn ghost" disabled={i === 0 || busy} onClick={() => setI(i - 1)}>← Précédent</button>
-            <button className="btn ghost" disabled={busy} onClick={() => setI(i + 1)}>Passer →</button>
-          </div>
-        </div>
-      )}
-    </Modal>
-  );
-}
-
-function TxModal({ tx, defaults, accounts, onClose, onSaved }) {
-  const isNew = !tx;
-  const d0 = defaults || {};
-  const [f, setF] = useState(() => ({
-    date: tx ? tx.date : d0.date || today(),
-    label: tx ? tx.label : '',
-    type: tx ? (tx.amount >= 0 ? 'in' : 'out') : d0.type || 'out',
-    amount: tx ? String(Math.abs(tx.amount)) : '',
-    account: tx ? tx.account_id : d0.account || (accounts[0] ? accounts[0].id : ''),
-    category: tx ? tx.category || '' : d0.category || '',
-    comment: tx ? tx.comment || '' : '',
-    rule: false, pattern: '',
-  }));
-  const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
-  const set = (p) => setF((x) => ({ ...x, ...p }));
-
-  async function save(e) {
-    e.preventDefault(); setBusy(true); setErr('');
-    try {
-      const amount = (f.type === 'out' ? -1 : 1) * Math.abs(num(f.amount));
-      if (!amount) throw new Error('Montant invalide.');
-      if (!f.account) throw new Error('Choisis un compte.');
-      const sb = getSupabase();
-      const cat = f.category || null;
-      const comment = f.comment.trim() || null;
-      const undos = [];
-      let label;
-      if (isNew) {
-        const { data, error } = await sb.from('transactions').insert({
-          account_id: f.account, date: f.date, label: f.label.trim(), amount, category: cat, comment,
-          cat_source: cat ? 'manual' : null, hash: `manual:${crypto.randomUUID()}`,
-        }).select('id').single();
-        if (error) throw error;
-        undos.push(async () => { const r = await getSupabase().from('transactions').delete().eq('id', data.id); if (r.error) throw r.error; });
-        label = 'Ajout d’opération';
-      } else {
-        const patch = { account_id: f.account, date: f.date, label: f.label.trim(), amount, category: cat, comment };
-        if (cat !== (tx.category || null)) patch.cat_source = cat ? 'manual' : null;
-        const before = snapshotOf(tx, patch);
-        const { error } = await sb.from('transactions').update(patch).eq('id', tx.id);
-        if (error) throw error;
-        undos.push(() => updateRow('transactions', tx.id, before));
-        label = 'Modification d’opération';
-      }
-      if (f.rule && cat && f.pattern.trim()) {
-        const r = await sb.from('rules').insert({ pattern: f.pattern.trim().toLowerCase(), category: cat }).select('id').single();
-        if (r.error) throw r.error;
-        await reapplyRules(await loadRules());
-        undos.push(async () => {
-          const d = await getSupabase().from('rules').delete().eq('id', r.data.id);
-          if (d.error) throw d.error;
-          await reapplyRules(await loadRules());
-        });
-      }
-      pushUndo(label, async () => { for (const u of undos.reverse()) await u(); });
-      onSaved();
-    } catch (e2) { setErr(friendly(e2)); setBusy(false); }
-  }
-
-  async function remove() {
-    onSaved('delete');
-  }
-
-  return (
-    <Modal title={isNew ? 'Nouvelle opération' : 'Modifier l’opération'} onClose={onClose}>
-      <form className="formgrid flat" onSubmit={save}>
-        <div className="form">
-          <input type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} required aria-label="Date" />
-          <select value={f.account} onChange={(e) => set({ account: e.target.value })} aria-label="Compte">
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.shared ? ' (commun)' : ''}</option>)}
-          </select>
-        </div>
-        <input type="text" placeholder="Libellé" value={f.label} onChange={(e) => set({ label: e.target.value })} required />
-        <div className="form">
-          <select value={f.type} onChange={(e) => set({ type: e.target.value })} aria-label="Sens">
-            <option value="out">Dépense</option>
-            <option value="in">Revenu</option>
-          </select>
-          <input type="text" inputMode="decimal" className="num" placeholder="Montant €" value={f.amount} onChange={(e) => set({ amount: e.target.value })} required aria-label="Montant" />
-          <TagSelect value={f.category} onChange={(c) => set({ category: c })} options={categoryOptions()} />
-        </div>
-        <textarea placeholder="Commentaire (facultatif)" value={f.comment} onChange={(e) => set({ comment: e.target.value })} />
-        {f.category && (
-          <div className="rulebox">
-            <label className="check">
-              <input type="checkbox" checked={f.rule}
-                onChange={(e) => set({ rule: e.target.checked, pattern: f.pattern || suggestPattern(f.label) })} />
-              Appliquer « {f.category} » à tous les libellés contenant un mot-clé
-            </label>
-            {f.rule && (
-              <>
-                <input type="text" placeholder="Mot-clé (sans accents ni date)" value={f.pattern} onChange={(e) => set({ pattern: e.target.value })} />
-                <span className="hint" style={{ margin: 0 }}>La règle s’applique aux opérations existantes (hors choix manuels) et aux prochains imports.</span>
-              </>
-            )}
-          </div>
-        )}
-        {err && <p className="err">{err}</p>}
-        <div className="form">
-          <button className="btn" disabled={busy}>{isNew ? 'Ajouter' : 'Enregistrer'}</button>
-          <button type="button" className="btn ghost" onClick={onClose}>Annuler</button>
-          {!isNew && <button type="button" className="btn danger" onClick={remove}>Suppr.</button>}
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 export default function Operations() {
   const c0 = cacheGet('ops');
   const [accounts, setAccounts] = useState(c0 ? c0.accounts : []);
@@ -293,7 +83,6 @@ export default function Operations() {
   const [modal, setModal] = useState(null); // 'new' | transaction | null
   const [importing, setImporting] = useState(false);
   const [importFile, setImportFile] = useState(null);
-  const [veil, setVeil] = useState(false);
   const [sel, setSel] = useState(() => new Set());
   const [batch, setBatch] = useState({ prop: 'category', value: '' });
   const [busyBatch, setBusyBatch] = useState(false);
@@ -313,33 +102,9 @@ export default function Operations() {
     else if (/^\d{4}$/.test(sp.get('y') || '') && /^\d{2}$/.test(sp.get('m') || '')) setFlt({ ...EMPTY, years: [sp.get('y')], months: [sp.get('m')] });
   }, []);
   useEffect(() => onDataChange(() => setTick((n) => n + 1)), []);
-  useEffect(() => { if (importing) setVeil(false); }, [importing]);
 
   // Glisser un fichier sur la page ouvre l'import.
-  useEffect(() => {
-    const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
-    let depth = 0;
-    const enter = (e) => { if (hasFiles(e)) { depth += 1; setVeil(true); } };
-    const leave = (e) => { if (hasFiles(e)) { depth = Math.max(0, depth - 1); if (!depth) setVeil(false); } };
-    const over = (e) => { if (hasFiles(e)) e.preventDefault(); };
-    const reset = () => { depth = 0; setVeil(false); };
-    const drop = (e) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault(); reset();
-      // Dépôt dans la zone de la fenêtre d'import : elle charge déjà le fichier elle-même.
-      if (e.target && e.target.closest && e.target.closest('.dropzone')) return;
-      const f = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) { setImportFile(f); setImporting(true); }
-    };
-    window.addEventListener('dragenter', enter); window.addEventListener('dragleave', leave);
-    window.addEventListener('dragover', over); window.addEventListener('dragend', reset);
-    window.addEventListener('drop', drop, true); // capture : la zone d'import arrête la propagation de l'événement
-    return () => {
-      window.removeEventListener('dragenter', enter); window.removeEventListener('dragleave', leave);
-      window.removeEventListener('dragover', over); window.removeEventListener('dragend', reset);
-      window.removeEventListener('drop', drop, true);
-    };
-  }, []);
+  const veil = useFileDrop((f) => { setImportFile(f); setImporting(true); });
 
   useEffect(() => {
     let off = false;
@@ -398,18 +163,24 @@ export default function Operations() {
     for (const p of potTree) { m[p.id] = p; for (const k of p.kids) m[k.id] = k; }
     return m;
   }, [potTree]);
+  // Imputations « dépense » regroupées par opération (construit une fois, lu à chaque ligne).
+  const spendByTx = useMemo(() => {
+    const m = {};
+    if (potData) for (const e of potData.entries) if (e.kind === 'spend') (m[e.transaction_id] = m[e.transaction_id] || []).push(e);
+    return m;
+  }, [potData]);
   // Petite tirelire à côté de la catégorie quand l'opération est payée par un pot (lien catégorie → pot ou imputation manuelle).
   const potIcon = (t) => {
-    if (!potData || funded[t.id] == null) return null;
-    const ids = potData.entries.filter((e) => e.kind === 'spend' && e.transaction_id === t.id).map((e) => e.pot_id);
+    if (funded[t.id] == null) return null;
+    const ids = (spendByTx[t.id] || []).map((e) => e.pot_id);
     const first = potInfo[ids[0]];
     const names = ids.map((id) => (potInfo[id] ? potInfo[id].name : '')).filter(Boolean).join(', ');
     return <span className="potico" title={`${t.amount < 0 ? 'Payé' : 'Remboursé'} par le pot ${names}`}><PigBank fill={1} color={first ? first.color : '#F4A0C4'} size={20} label={`Pot ${names}`} /></span>;
   };
   const spendLines = (id) => {
     const m = {};
-    for (const e of potData.entries) if (e.kind === 'spend' && e.transaction_id === id) m[e.pot_id] = (m[e.pot_id] || 0) - Number(e.amount);
-    return Object.entries(m).map(([pot_id, amount]) => ({ pot_id, amount: Math.round(amount * 100) / 100 }));
+    for (const e of spendByTx[id] || []) m[e.pot_id] = (m[e.pot_id] || 0) - Number(e.amount);
+    return Object.entries(m).map(([pot_id, amount]) => ({ pot_id, amount: r2(amount) }));
   };
 
   async function patchTx(t, patch, label = 'Modification d’opération') {

@@ -2,7 +2,7 @@
 import { useEffect, useId, useState } from 'react';
 import {
   ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Sankey,
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Legend, AreaChart, Area,
+  XAxis, YAxis, CartesianGrid, Legend, AreaChart, Area,
 } from 'recharts';
 import { colorOf } from '../lib/categories.js';
 import { eur, monthLabel, dateFr } from '../lib/format.js';
@@ -256,36 +256,3 @@ export function WealthChart({ data, long }) {
   );
 }
 
-// Anneau avec total au centre et liste des parts (barres pointillées).
-export function Donut({ data, total, label = 'Total', flat = false, onSelect }) {
-  const uidD = gid(useId());
-  const sum = data.reduce((s, d) => s + d.value, 0);
-  if (!sum) return <Empty />;
-  return (
-    <div className="donutwrap">
-      <div className="donutbox">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            {!flat && <SliceDefs id={`dn${uidD}`} data={data} />}
-            <Pie data={data} dataKey="value" nameKey="name" innerRadius="72%" outerRadius="100%" paddingAngle={1.5} stroke="none" isAnimationActive={false}
-              onClick={(d) => onSelect && d && onSelect(d.name)} style={onSelect ? { cursor: 'pointer' } : undefined}>
-              {data.map((d, i) => <Cell key={d.name} fill={flat ? (d.color || colorOf(d.name)) : `url(#dn${uidD}-${i})`} />)}
-            </Pie>
-            <Tooltip formatter={(v) => eur(v)} contentStyle={TIP} />
-          </PieChart>
-        </ResponsiveContainer>
-        <div className="donutcenter"><b>{eur(total)}</b><span>{label}</span></div>
-      </div>
-      <div className="rank">
-        {data.slice(0, 10).map((d) => (
-          <div className={'rankrow' + (onSelect ? ' clickable' : '')} key={d.name} role={onSelect ? 'button' : undefined} tabIndex={onSelect ? 0 : undefined}
-            onClick={() => onSelect && onSelect(d.name)} onKeyDown={(e) => { if (onSelect && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(d.name); } }}>
-            <span className="nm" title={d.name}>{d.name}</span>
-            <span className="bar"><i style={{ '--c': d.color || colorOf(d.name), width: `${(d.value / sum) * 100}%` }} /></span>
-            <em>{((d.value / sum) * 100).toFixed(1).replace('.', ',')} %</em>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}

@@ -7,7 +7,7 @@ import { getSupabase } from '../lib/supabase.js';
 import { friendly } from '../lib/errors.js';
 import { eur, dateFr } from '../lib/format.js';
 import { CLASSES, breakdown, gainOf, fmtPct, r2 } from '../lib/wealth.js';
-import { ZONES, suggestPreset, CONF_LABEL } from '../lib/geo.js';
+import { suggestPreset, CONF_LABEL } from '../lib/geo.js';
 
 const PALETTE = ['#7FB2E5', '#F4A0C4', '#7FCBA5', '#F4B183', '#B7A4E3', '#E6C96B', '#9AD0D0', '#C9A7A0', '#A8C686', '#D6A2E8'];
 const pct1 = (x) => `${(Math.round(x * 10) / 10).toLocaleString('fr-FR')} %`;
@@ -104,17 +104,18 @@ export default function AnalyseTab({ d, g = {}, lat, reload }) {
   const isCash = (a) => a.asset_class === 'Liquidité' && a.asset_type !== 'Fonds euros';
   const sectors = useMemo(() => weighted(assets, lat, (a) => (info[a.id] && info[a.id].sectors && info[a.id].sectors.length ? info[a.id].sectors.map((s) => ({ label: s.label, pct: s.pct })) : null), (a) => a.asset_class === 'Liquidité'), [assets, lat, info]);
   // Zones : valeurs enregistrées sur l'actif, sinon préréglage suggéré d'après son nom (appliqué automatiquement, sans enregistrement).
-  const geoOf = (a) => a.geo || (isCash(a) ? (cashIn ? { 'France': 100 } : null) : (suggestPreset(a) ? suggestPreset(a).geo : null));
+  const presetOf = useMemo(() => Object.fromEntries(assets.map((a) => [a.id, suggestPreset(a)])), [assets]);
+  const geoOf = (a) => a.geo || (isCash(a) ? (cashIn ? { 'France': 100 } : null) : (presetOf[a.id] ? presetOf[a.id].geo : null));
   const geo = useMemo(() => weighted(assets, lat, (a) => { const g = geoOf(a); return g ? Object.entries(g).map(([label, pct]) => ({ label, pct: Number(pct) })) : null; }, (a) => isCash(a) && !cashIn), [assets, lat, cashIn]); // eslint-disable-line react-hooks/exhaustive-deps
-  const autoGeo = assets.filter((a) => !a.geo && !isCash(a) && suggestPreset(a) && lat[a.id] && lat[a.id].value > 0);
+  const autoGeo = assets.filter((a) => !a.geo && !isCash(a) && presetOf[a.id] && lat[a.id] && lat[a.id].value > 0);
   const autoVal = autoGeo.reduce((s, a) => s + lat[a.id].value, 0);
-  const guess = autoGeo.filter((a) => suggestPreset(a).conf === 'estime');
+  const guess = autoGeo.filter((a) => presetOf[a.id].conf === 'estime');
   const [gmsg, setGmsg] = useState('');
   async function saveSuggested() {
     setGmsg('');
     try {
       const sb = getSupabase();
-      for (const a of autoGeo) { const r = await sb.from('assets').update({ geo: suggestPreset(a).geo }).eq('id', a.id); if (r.error) throw r.error; }
+      for (const a of autoGeo) { const r = await sb.from('assets').update({ geo: presetOf[a.id].geo }).eq('id', a.id); if (r.error) throw r.error; }
       setGmsg(`${autoGeo.length} ligne${autoGeo.length > 1 ? 's' : ''} enregistrée${autoGeo.length > 1 ? 's' : ''}.`);
       if (reload) reload();
     } catch (e) { setGmsg(/geo/.test(e.message || '') ? 'Colonne absente : relance supabase/008_update.sql (bloc v12).' : friendly(e)); }

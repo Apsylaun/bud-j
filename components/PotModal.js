@@ -10,12 +10,12 @@ import Colors from './Colors.js';
 import Term from './Term.js';
 import EmojiPicker from './EmojiPicker.js';
 import { confirmAsk } from '../lib/confirm.js';
+import { parseDecimal as num } from '../lib/utils.js';
 
 const FaceIcon = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.8" /><circle cx="9" cy="10" r="1.2" fill="currentColor" /><circle cx="15" cy="10" r="1.2" fill="currentColor" /><path d="M8 14.5c1 1.6 2.4 2.3 4 2.3s3-.7 4-2.3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
 );
 
-const num = (s) => Number(String(s).replace(',', '.')) || 0;
 
 // Ajout / modification d'un pot ou d'un sous-objectif (nom, emoji, couleur, objectif et échéance).
 // pot = nœud existant (modification) ou null ; orig = ligne brute en base ; parent = pot parent présélectionné ; mains = pots principaux.
