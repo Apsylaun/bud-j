@@ -21,7 +21,6 @@ import { AccountModal } from '../../components/reglages/AccountModal.js';
 import { CategoryModal } from '../../components/reglages/CategoryModal.js';
 import { GroupModal } from '../../components/reglages/GroupModal.js';
 
-'use client';
 
 export default function Reglages() {
   const [accounts, setAccounts] = useState([]);

@@ -28,7 +28,6 @@ import { CatQueue } from '../../components/transactions/CatQueue.js';
 import { TxModal } from '../../components/transactions/TxModal.js';
 import useFileDrop from '../../components/transactions/useFileDrop.js';
 
-'use client';
 
 const PAGE = 100;
 const TODO = '__todo__';

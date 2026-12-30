@@ -11,7 +11,6 @@ import { ViewTab } from '../../components/pots/ViewTab.js';
 import { MonthTab } from '../../components/pots/MonthTab.js';
 import { MovesTab } from '../../components/pots/MovesTab.js';
 
-'use client';
 
 const TABS = [['vue', 'Vue'], ['mois', 'Mois'], ['mouvements', 'Mouvements']];
 
